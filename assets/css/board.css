@@ -1,0 +1,1015 @@
+/* ==========================================================================
+   TAPETE INTERACTIVO DIGIMON TCG — FULL SANDBOX AUTORITATIVO
+   ========================================================================== */
+
+.sandbox-wrapper {
+    display: grid;
+    grid-template-columns: 1fr 395px;
+    height: calc(100vh - 56px);
+    overflow: hidden;
+    position: relative;
+    background: radial-gradient(ellipse at center, #0e1e38 0%, #060b16 100%);
+}
+
+@media (max-width: 1260px) {
+    .sandbox-wrapper {
+        grid-template-columns: 1fr 335px;
+    }
+}
+
+.playmat-column {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow-y: auto;
+    padding: 6px 10px;
+    gap: 5px;
+    position: relative;
+}
+
+/* Capa SVG para Flecha Visual de Ataque y Bloqueo */
+.combat-svg-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 80;
+}
+
+/* HUD de Jugador (Rival arriba / Propio abajo) */
+.player-hud-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: rgba(11, 20, 38, 0.9);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 5px 12px;
+    flex-shrink: 0;
+}
+
+.player-hud-bar.active-turn {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 14px rgba(0, 212, 255, 0.2);
+}
+
+.hud-identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.turn-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #334155;
+}
+
+.player-hud-bar.active-turn .turn-dot {
+    background: var(--accent-green);
+    box-shadow: 0 0 8px var(--accent-green);
+}
+
+.hud-counters {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+}
+
+.zone-counter-pill {
+    background: #091224;
+    border: 1px solid var(--border-subtle);
+    padding: 2px 8px;
+    border-radius: 5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.zone-counter-pill:hover {
+    border-color: var(--accent-cyan);
+}
+
+/* Mano del Rival (Compacta arriba) */
+.rival-hand-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 46px;
+    padding: 1px 6px;
+    flex-shrink: 0;
+}
+
+.rival-hand-strip .tcg-card {
+    width: 34px;
+    flex-shrink: 0;
+}
+
+/* Mitad del Campo (Rival o Propia) — Sin superposición entre zonas laterales */
+.half-mat {
+    flex: 1 0 auto;
+    min-height: 164px;
+    background: rgba(13, 24, 46, 0.58);
+    border: 1px solid rgba(100, 180, 255, 0.16);
+    border-radius: 10px;
+    padding: 7px;
+    display: grid;
+    grid-template-columns: 204px 1fr 196px;
+    gap: 8px;
+    align-items: stretch;
+    position: relative;
+}
+
+@media (max-width: 1260px) {
+    .half-mat {
+        grid-template-columns: 180px 1fr 174px;
+    }
+}
+
+.mat-wing-pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    align-items: stretch;
+}
+
+.mat-sub-stack {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.mat-zone-slot {
+    background: rgba(6, 12, 24, 0.76);
+    border: 1px dashed rgba(148, 163, 184, 0.34);
+    border-radius: 8px;
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 74px;
+    position: relative;
+    cursor: pointer;
+    overflow: hidden;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.mat-zone-slot:hover {
+    border-color: var(--accent-cyan);
+    background: rgba(0, 212, 255, 0.06);
+}
+
+.zone-label {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+    text-align: center;
+}
+
+.zone-count-big {
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--accent-cyan);
+}
+
+/* Pila visual de Seguridad y Dorsos en Zonas */
+.security-stack-fan {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    width: 100%;
+    align-items: center;
+}
+
+.sec-bar-card {
+    width: 94%;
+    height: 16px;
+    border-radius: 3px;
+    background:
+        linear-gradient(90deg, rgba(8, 18, 42, 0.72), rgba(29, 78, 216, 0.45)),
+        url('../cards/Digimon-Card-Back.webp') center / cover no-repeat;
+    border: 1px solid rgba(96, 165, 250, 0.72);
+    font-size: 9px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #eff6ff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.sec-bar-card.face-up {
+    background: linear-gradient(90deg, #854d0e, #eab308);
+    color: #0f172a;
+    text-shadow: none;
+}
+
+.zone-deck-stack {
+    position: relative;
+    width: 50px;
+    aspect-ratio: 63 / 88;
+    border-radius: 5px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    box-shadow: 0 3px 0 #091326, 0 5px 10px rgba(0, 0, 0, 0.55);
+    display: grid;
+    place-items: center;
+}
+
+.zone-deck-stack.mini {
+    width: 38px;
+}
+
+.zone-deck-stack img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.zone-deck-count-overlay {
+    position: absolute;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(4, 9, 20, 0.86);
+    border: 1px solid rgba(0, 212, 255, 0.65);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 900;
+    line-height: 1.2;
+}
+
+.zone-deck-stack.egg-stack .zone-deck-count-overlay {
+    border-color: rgba(250, 204, 21, 0.75);
+    color: var(--accent-gold);
+}
+
+/* Área Central de Batalla (Digimon + Tamers/Options) */
+.battle-field-area {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 6px;
+    min-height: 150px;
+}
+
+.battle-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    min-height: 88px;
+    padding: 3px;
+}
+
+.battle-row.support-row {
+    min-height: 58px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.battle-field-area.rival-side .battle-row.support-row {
+    border-top: none;
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+/* Unidad / Pila con Fuentes de Digievolución */
+.field-stack {
+    position: relative;
+    width: 72px;
+    padding-bottom: 8px;
+    transition: transform 0.18s ease;
+    cursor: pointer;
+}
+
+.mat-zone-slot .field-stack {
+    width: 66px;
+}
+
+.field-stack.suspended .stack-top-wrap {
+    transform: rotate(90deg);
+}
+
+.field-stack.highlighted {
+    filter: drop-shadow(0 0 12px var(--accent-gold));
+}
+
+.field-stack.target-selectable {
+    outline: 2px dashed var(--accent-red);
+    outline-offset: 4px;
+    border-radius: 8px;
+}
+
+.stack-sources-peek {
+    display: flex;
+    justify-content: center;
+    gap: 2px;
+    margin-bottom: 3px;
+}
+
+.source-pip {
+    width: 12px;
+    height: 5px;
+    border-radius: 2px;
+    background: var(--accent-cyan);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.stack-top-wrap {
+    transition: transform 0.18s ease;
+    position: relative;
+}
+
+.stack-badges {
+    position: absolute;
+    bottom: -4px;
+    left: -4px;
+    right: -4px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px;
+    z-index: 20;
+    pointer-events: none;
+}
+
+.stack-chip {
+    font-size: 9.5px;
+    font-weight: 900;
+    padding: 1px 4px;
+    border-radius: 3px;
+    background: rgba(5, 10, 20, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    color: #fff;
+    white-space: nowrap;
+}
+
+.stack-chip.dp-pos { color: #4ade80; border-color: #22c55e; }
+.stack-chip.dp-neg { color: #f87171; border-color: #ef4444; }
+.stack-chip.sec-mod { color: #facc15; border-color: #eab308; }
+.stack-chip.src-cnt { color: #38bdf8; }
+
+/* Barra Central: MEMORY GAUGE + FASES + RELOJ DE 2:00 MINUTOS */
+.center-control-strip {
+    background: linear-gradient(90deg, rgba(8, 22, 46, 0.96), rgba(14, 29, 58, 0.96), rgba(38, 14, 28, 0.94));
+    border: 1px solid var(--border-bright);
+    border-radius: 10px;
+    padding: 6px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.memory-gauge-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+}
+
+.mem-node {
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: #091326;
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    flex-shrink: 0;
+    transition: all 0.12s ease;
+}
+
+.mem-node.mine-side {
+    border-color: rgba(0, 212, 255, 0.32);
+    color: #bae6fd;
+}
+
+.mem-node.zero-node {
+    background: #1e293b;
+    border-color: #94a3b8;
+    color: #fff;
+    width: 29px;
+    height: 29px;
+}
+
+.mem-node.rival-side {
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #fecaca;
+}
+
+.mem-node:hover {
+    transform: scale(1.15);
+    border-color: #fff;
+}
+
+.mem-node.active {
+    background: var(--accent-gold);
+    color: #050b14;
+    border-color: #fff;
+    transform: scale(1.22);
+    box-shadow: 0 0 12px var(--accent-gold);
+}
+
+.phase-and-timer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.phase-pills {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+}
+
+.phase-btn {
+    padding: 4px 9px;
+    border-radius: 5px;
+    border: 1px solid var(--border-subtle);
+    background: #091326;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.phase-btn.active {
+    background: rgba(0, 212, 255, 0.22);
+    color: var(--accent-cyan);
+    border-color: var(--accent-cyan);
+}
+
+/* Contador Regresivo de Turno (Máximo 02:00) */
+.turn-timer-box {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 11px;
+    border-radius: 6px;
+    background: #060d1b;
+    border: 1px solid rgba(16, 185, 129, 0.55);
+    color: #34d399;
+    font-family: 'Consolas', monospace;
+    font-size: 15px;
+    font-weight: 900;
+}
+
+.turn-timer-box.warn {
+    border-color: var(--accent-amber);
+    color: var(--accent-amber);
+}
+
+.turn-timer-box.critical {
+    border-color: var(--accent-red);
+    color: #f87171;
+    animation: timerBlink 0.65s infinite alternate;
+}
+
+@keyframes timerBlink {
+    from { background: rgba(239, 68, 68, 0.08); }
+    to { background: rgba(239, 68, 68, 0.32); }
+}
+
+/* Franja de Cartas Reveladas / Mulligan / Combate Activo */
+.shared-event-banner {
+    background: rgba(16, 29, 54, 0.94);
+    border: 1px solid var(--accent-amber);
+    border-radius: 8px;
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.revealed-cards-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.revealed-cards-row .tcg-card {
+    width: 68px;
+}
+
+/* Mano Propia Abajo */
+.my-hand-dock {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 6px 10px;
+    min-height: 112px;
+    background: rgba(7, 13, 26, 0.88);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    overflow-x: auto;
+    flex-shrink: 0;
+}
+
+.my-hand-dock .hand-card-wrap {
+    position: relative;
+    width: 74px;
+    flex-shrink: 0;
+    transition: transform 0.14s ease;
+}
+
+.my-hand-dock .hand-card-wrap:hover {
+    transform: translateY(-8px);
+    z-index: 25;
+}
+
+.revealed-eye-badge {
+    position: absolute;
+    bottom: 4px;
+    left: 4px;
+    background: rgba(245, 158, 11, 0.92);
+    color: #000;
+    font-size: 9px;
+    font-weight: 900;
+    padding: 1px 4px;
+    border-radius: 3px;
+    z-index: 10;
+}
+
+/* Barra Lateral Derecha (Vista Previa Amplia + Historial/Chat/Opciones Compacto) */
+.sandbox-sidebar {
+    background: #091120;
+    border-left: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    overflow: hidden;
+}
+
+.sidebar-preview-pane {
+    flex: 0 0 54%;
+    min-height: 290px;
+    max-height: 58vh;
+    padding: 12px;
+    border-bottom: 2px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    overflow-y: auto;
+    background: linear-gradient(180deg, #0c172c 0%, #08101e 100%);
+}
+
+.preview-top-header {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+}
+
+.preview-top-header .tcg-card {
+    width: 118px;
+    flex-shrink: 0;
+}
+
+.preview-meta-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.preview-card-title {
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.25;
+    color: #fff;
+}
+
+.preview-card-code {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--accent-cyan);
+}
+
+.preview-stat-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.preview-stat-chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-main);
+}
+
+.preview-effects-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-size: 13px;
+    line-height: 1.48;
+}
+
+.preview-effect-block {
+    background: rgba(5, 10, 20, 0.78);
+    border-left: 3px solid var(--accent-cyan);
+    border-radius: 5px;
+    padding: 8px 10px;
+    white-space: pre-line;
+}
+
+.preview-effect-block.ess {
+    border-left-color: var(--accent-amber);
+}
+
+.preview-effect-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+}
+
+.sidebar-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    background: #060b16;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+}
+
+.sidebar-tab-btn {
+    padding: 7px 4px;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+}
+
+.sidebar-tab-btn.active {
+    color: var(--accent-cyan);
+    border-bottom-color: var(--accent-cyan);
+}
+
+.sidebar-pane-content {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.battle-log-entry {
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.03);
+    border-left: 3px solid #475569;
+    word-break: break-word;
+}
+
+.battle-log-entry.mine { border-left-color: var(--accent-cyan); }
+.battle-log-entry.rival { border-left-color: var(--accent-red); }
+.battle-log-entry.system { border-left-color: var(--accent-gold); background: rgba(250, 204, 21, 0.07); }
+
+.chat-msg-item {
+    font-size: 12.5px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: var(--bg-panel-alt);
+}
+
+.chat-quick-bar {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    padding: 6px 10px 0;
+}
+
+.chat-input-row {
+    display: flex;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border-subtle);
+}
+
+/* Menú Contextual Sandbox */
+.context-menu {
+    position: fixed;
+    z-index: 2500;
+    min-width: 235px;
+    max-width: 310px;
+    max-height: calc(100vh - 20px);
+    overflow-y: auto;
+    background: #0d172a;
+    border: 1.5px solid var(--accent-cyan);
+    border-radius: 8px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.85);
+    padding: 5px;
+}
+
+.ctx-header {
+    padding: 5px 9px;
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--accent-cyan);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    margin-bottom: 3px;
+}
+
+.ctx-item {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    padding: 6px 9px;
+    font-size: 12.5px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.ctx-item:hover {
+    background: rgba(0, 212, 255, 0.16);
+    color: #fff;
+}
+
+.ctx-divider {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.08);
+    margin: 4px 0;
+}
+
+/* Alerta en Vivo de Desconexión / Abandono de Sala del Rival */
+.rival-disconnect-banner {
+    background: linear-gradient(90deg, rgba(185, 28, 28, 0.28), rgba(217, 119, 6, 0.26));
+    border: 1.5px solid #f59e0b;
+    border-radius: 8px;
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    box-shadow: 0 0 20px rgba(245, 158, 11, 0.22);
+    flex-shrink: 0;
+}
+
+.reconnect-countdown-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    background: #060b16;
+    border: 1px solid #fbbf24;
+    color: #fde047;
+    font-family: 'Consolas', monospace;
+    font-size: 14px;
+    font-weight: 900;
+}
+
+/* Carteles Épicos de Victoria / Derrota / Empate / Salida Sin Penalización */
+.match-result-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 120;
+    background: rgba(3, 7, 16, 0.84);
+    backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    animation: resultFadeIn 0.28s ease-out;
+}
+
+@keyframes resultFadeIn {
+    from { opacity: 0; transform: scale(0.94); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+.result-banner-card {
+    width: 100%;
+    max-width: 720px;
+    max-height: calc(100vh - 84px);
+    overflow-y: auto;
+    background: linear-gradient(165deg, #0f1c34, #070e1c);
+    border: 2px solid var(--border-bright);
+    border-radius: 16px;
+    padding: 24px 24px 20px;
+    text-align: center;
+    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.78);
+    position: relative;
+}
+
+.result-banner-card.outcome-win {
+    border-color: var(--accent-gold);
+    box-shadow: 0 0 48px rgba(250, 204, 21, 0.28), 0 22px 60px rgba(0, 0, 0, 0.78);
+}
+
+.result-banner-card.outcome-loss,
+.result-banner-card.outcome-abandoned {
+    border-color: var(--accent-red);
+    box-shadow: 0 0 48px rgba(239, 68, 68, 0.28), 0 22px 60px rgba(0, 0, 0, 0.78);
+}
+
+.result-banner-card.outcome-draw {
+    border-color: var(--accent-amber);
+    box-shadow: 0 0 40px rgba(245, 158, 11, 0.24), 0 22px 60px rgba(0, 0, 0, 0.78);
+}
+
+.result-banner-card.outcome-no_penalty {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 40px rgba(0, 212, 255, 0.24), 0 22px 60px rgba(0, 0, 0, 0.78);
+}
+
+.result-emblem {
+    font-size: 52px;
+    line-height: 1;
+    margin-bottom: 8px;
+    filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.6));
+}
+
+.result-headline {
+    margin: 0;
+    font-size: 32px;
+    font-weight: 900;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+}
+
+.outcome-win .result-headline {
+    color: var(--accent-gold);
+    text-shadow: 0 0 18px rgba(250, 204, 21, 0.55);
+}
+
+.outcome-loss .result-headline,
+.outcome-abandoned .result-headline {
+    color: #f87171;
+    text-shadow: 0 0 18px rgba(239, 68, 68, 0.5);
+}
+
+.outcome-draw .result-headline {
+    color: #fbbf24;
+}
+
+.outcome-no_penalty .result-headline {
+    color: var(--accent-cyan);
+    font-size: 24px;
+}
+
+.result-subtitle {
+    margin: 8px 0 18px;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.result-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 18px;
+}
+
+.result-stat-box {
+    background: rgba(6, 11, 22, 0.78);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    padding: 10px 8px;
+}
+
+.result-stat-label {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text-muted);
+    margin-bottom: 3px;
+}
+
+.result-stat-val {
+    font-size: 15px;
+    font-weight: 800;
+}
+
+.result-mmr-banner {
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: rgba(6, 11, 22, 0.85);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.summary-compare-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0 16px;
+    font-size: 12.5px;
+    background: rgba(6, 11, 22, 0.72);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+.summary-compare-table th,
+.summary-compare-table td {
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.summary-compare-table th {
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+}
+
+.summary-compare-table td.metric-name {
+    color: var(--text-muted);
+    font-weight: 600;
+    text-align: center;
+}
+
+.summary-compare-table td.val-me {
+    font-weight: 800;
+    color: var(--accent-cyan);
+    text-align: right;
+    width: 28%;
+}
+
+.summary-compare-table td.val-rival {
+    font-weight: 800;
+    color: #fca5a5;
+    text-align: left;
+    width: 28%;
+}
+
+/* Selector Visual de Tokens en Partida */
+.token-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 10px;
+    max-height: 44vh;
+    overflow-y: auto;
+    padding: 6px 2px;
+    margin: 10px 0;
+}
+
+.token-pick-cell {
+    background: var(--bg-panel-alt);
+    border: 2px solid transparent;
+    border-radius: 8px;
+    padding: 6px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: border-color 0.14s ease, transform 0.14s ease;
+}
+
+.token-pick-cell:hover {
+    border-color: rgba(0, 212, 255, 0.45);
+    transform: translateY(-2px);
+}
+
+.token-pick-cell.selected {
+    border-color: var(--accent-gold);
+    background: rgba(250, 204, 21, 0.1);
+    box-shadow: 0 0 14px rgba(250, 204, 21, 0.25);
+}
