@@ -36,10 +36,11 @@ function ensureGlobalTiltBinding() {
 export function normalizeRarity(rarity) {
     const r = String(rarity || 'C').toUpperCase().trim();
     if (['C', 'U', 'R', 'SR', 'SEC', 'P', 'SP'].includes(r)) return r;
+    if (r.includes('SP')) return 'SP';
     if (r.includes('SEC')) return 'SEC';
-    if (r.includes('SR')) return 'SR';
+    if (r.includes('SR') || r === 'UR') return 'SR';
     if (r.includes('P')) return 'P';
-    if (r.includes('R')) return 'R';
+    if (r.includes('R') && !r.includes('UN')) return 'R';
     if (r.includes('U')) return 'U';
     return 'C';
 }
@@ -48,7 +49,7 @@ export function createCardElement(card, opts = {}) {
     ensureGlobalTiltBinding();
     const rarity = normalizeRarity(card?.rarity);
     const wrap = document.createElement('div');
-    wrap.className = 'tcg-card';
+    wrap.className = 'tcg-card' + (opts.unownedGray ? ' card-unowned-gray' : '');
     wrap.dataset.rarity = rarity;
     if (card?.card_number) wrap.dataset.cardNumber = card.card_number;
 

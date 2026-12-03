@@ -467,17 +467,30 @@ final class CardService
         ];
     }
 
-    public static function search(array $filters): array
+    public static function search(array $filters, int $viewerUserId = 0): array
     {
         $pdo = Database::getConnection();
         self::ensureTokensReady($pdo);
 
+        $includeOwnership = !empty($filters['include_ownership']) && $viewerUserId > 0;
         $where = ['1=1'];
         $params = [];
         $joinSet = '';
+        $joinOwn = '';
 
         if (!empty($filters['exclude_tokens'])) {
             $where[] = "c.type <> 'Token'";
+        }
+
+        if ($includeOwnership && !empty($filters['ownership'])) {
+            $ownMode = (string)$filters['ownership'];
+            $joinOwn = "LEFT JOIN user_cards uco ON uco.card_number = c.card_number AND uco.user_id = :own_uid";
+            $params[':own_uid'] = $viewerUserId;
+            if ($ownMode === 'owned') {
+                $where[] = "COALESCE(uco.quantity, 0) > 0";
+            } elseif ($ownMode === 'missing') {
+                $where[] = "COALESCE(uco.quantity, 0) = 0";
+            }
         }
 
         $q = Security::cleanString($filters['q'] ?? '', 100);
@@ -624,7 +637,7 @@ final class CardService
         $perPage = max(12, min(60, (int)($filters['per_page'] ?? 36)));
         $offset = ($page - 1) * $perPage;
 
-        $countStmt = $pdo->prepare("SELECT COUNT(*) FROM cards c $joinSet WHERE $whereSql");
+        $countStmt = $pdo->prepare("SELECT COUNT(*) FROM cards c $joinSet $joinOwn WHERE $whereSql");
         foreach ($params as $k => $v) {
             $countStmt->bindValue($k, $v);
         }
@@ -635,6 +648,7 @@ final class CardService
             SELECT c.*
             FROM cards c
             $joinSet
+            $joinOwn
             WHERE $whereSql
             ORDER BY $orderSql
             LIMIT :lim OFFSET :off
@@ -647,9 +661,40 @@ final class CardService
         $stmt->bindValue(':off', $offset, PDO::PARAM_INT);
         $stmt->execute();
 
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $ownMap = [];
+        if ($includeOwnership && !empty($rows)) {
+            $pageCodes = array_column($rows, 'card_number');
+            $ph = implode(',', array_fill(0, count($pageCodes), '?'));
+            $oStmt = $pdo->prepare("
+                SELECT card_number, quantity, unlocked_rarity
+                FROM user_cards
+                WHERE user_id = ? AND card_number IN ($ph)
+            ");
+            $oStmt->execute(array_merge([$viewerUserId], $pageCodes));
+            foreach ($oStmt->fetchAll(PDO::FETCH_ASSOC) as $or) {
+                $ownMap[(string)$or['card_number']] = [
+                    'quantity' => (int)$or['quantity'],
+                    'unlocked_rarity' => (string)$or['unlocked_rarity'],
+                ];
+            }
+        }
+
         $cards = [];
-        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $cards[] = self::formatCardForClient($row);
+        foreach ($rows as $row) {
+            $formatted = self::formatCardForClient($row);
+            if ($includeOwnership) {
+                $cn = $formatted['card_number'];
+                $catTier = ShopService::normalizeCatalogTier($formatted['rarity']);
+                $ownInfo = $ownMap[$cn] ?? null;
+                $ownedQty = $ownInfo ? $ownInfo['quantity'] : 0;
+                $formatted['catalog_rarity'] = $formatted['rarity'];
+                $formatted['catalog_tier'] = $catTier;
+                $formatted['owned_qty'] = $ownedQty;
+                $formatted['rarity'] = ($ownedQty > 0 && $ownInfo) ? ($ownInfo['unlocked_rarity'] ?: 'C') : 'C';
+                $formatted['buy_base_price'] = ShopService::calculateSinglePrice($catTier, 'C');
+            }
+            $cards[] = $formatted;
         }
 
         return [

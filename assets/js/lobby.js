@@ -138,7 +138,7 @@ export async function renderLobbyView(root, currentUser, callbacks) {
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                     <select id="lobby-deck-select" style="min-width:250px;"></select>
                     <button type="button" id="lobby-go-decks-btn" class="btn btn-sm">🗂️ Editar Mazos</button>
-                    <button type="button" id="lobby-quick-starter-btn" class="btn btn-sm">⚡ Crear Starter</button>
+                    <button type="button" id="lobby-go-shop-btn" class="btn btn-warning btn-sm">🏪 Tienda / Sobres</button>
                 </div>
             </div>
         </div>
@@ -232,15 +232,15 @@ export async function renderLobbyView(root, currentUser, callbacks) {
                 </div>
                 <div class="live-kpi-box">
                     <div>
-                        <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">⚔️ Casuales en Curso</div>
-                        <div style="font-size:12px;color:var(--text-muted);">Salas activas ahora</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">⚔️ Partidas Casual</div>
+                        <div id="kpi-casual-finished-sub" style="font-size:12px;color:var(--text-muted);">En curso · 0 finalizadas</div>
                     </div>
                     <span id="kpi-casual-active" class="live-kpi-num" style="color:var(--accent-cyan);">0</span>
                 </div>
                 <div class="live-kpi-box">
                     <div>
-                        <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">🏆 Ranked en Curso</div>
-                        <div style="font-size:12px;color:var(--text-muted);">Duelos por MMR activos</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">🏆 Partidas Ranked</div>
+                        <div id="kpi-ranked-finished-sub" style="font-size:12px;color:var(--text-muted);">En curso · 0 finalizadas</div>
                     </div>
                     <span id="kpi-ranked-active" class="live-kpi-num" style="color:var(--accent-gold);">0</span>
                 </div>
@@ -476,16 +476,7 @@ export async function renderLobbyView(root, currentUser, callbacks) {
     }
 
     root.querySelector('#lobby-go-decks-btn')?.addEventListener('click', () => callbacks.onNavigate('decks'));
-
-    root.querySelector('#lobby-quick-starter-btn')?.addEventListener('click', async () => {
-        try {
-            await apiPost('api/decks.php', 'starter', { archetype: 'red_greymon' });
-            showToast('Mazo Starter de 50 cartas creado y listo.', 'success');
-            await loadValidDecks();
-        } catch (err) {
-            showToast(err.message, 'error');
-        }
-    });
+    root.querySelector('#lobby-go-shop-btn')?.addEventListener('click', () => callbacks.onNavigate('shop'));
 
     root.querySelector('#btn-play-casual')?.addEventListener('click', async () => {
         const deckId = getSelectedDeckId();
@@ -585,6 +576,10 @@ export async function renderLobbyView(root, currentUser, callbacks) {
             elOnline.textContent = String(dash.online_players ?? 1);
             elCas.textContent = String(dash.active_counts?.casual ?? 0);
             elRnk.textContent = String(dash.active_counts?.ranked ?? 0);
+            const subCas = root.querySelector('#kpi-casual-finished-sub');
+            const subRnk = root.querySelector('#kpi-ranked-finished-sub');
+            if (subCas) subCas.textContent = `En curso · ${dash.finished_counts?.casual ?? 0} finalizadas`;
+            if (subRnk) subRnk.textContent = `En curso · ${dash.finished_counts?.ranked ?? 0} finalizadas`;
 
             if (!dash.active_matches?.length) {
                 liveBox.innerHTML = `<div class="stat-card" style="text-align:center;color:var(--text-muted);font-size:12.5px;">No hay partidas Casual ni Ranked en curso en este instante.</div>`;

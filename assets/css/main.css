@@ -55,18 +55,19 @@ html, body {
 
 /* Barra de Navegación */
 .navbar {
-    height: 56px;
+    min-height: 56px;
     background: rgba(10, 17, 32, 0.94);
     backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--border-subtle);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 16px;
+    padding: 6px 14px;
     position: sticky;
     top: 0;
     z-index: 100;
-    gap: 12px;
+    gap: 10px;
+    flex-wrap: wrap;
 }
 
 .nav-brand {
@@ -1117,3 +1118,365 @@ label.field-label {
     border-radius: var(--radius-sm);
     padding: 12px;
 }
+
+/* ==========================================================================
+   RECURSOS EN NAVBAR, MONITOR PÚBLICO DE LOGIN, VISOR DE RAREZAS,
+   TIENDA DE SOBRES, MISIONES/MEDALLAS, FAVORITAS Y PANEL DE ADMINISTRACIÓN
+   ========================================================================== */
+
+.nav-currencies {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(8, 15, 29, 0.85);
+    border: 1px solid var(--border-subtle);
+    padding: 4px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: border-color 0.15s ease;
+}
+.nav-currencies:hover {
+    border-color: var(--accent-gold);
+}
+.curr-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+}
+.curr-pill.coins strong { color: #fde047; }
+.curr-pill.shards strong { color: #67e8f9; }
+.curr-pill.packs strong { color: #d8b4fe; }
+
+.nav-notif-dot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent-amber);
+    color: #09101d;
+    font-size: 10.5px;
+    font-weight: 900;
+    margin-left: 3px;
+}
+
+.nav-admin-btn {
+    border-color: rgba(244, 63, 94, 0.4);
+    color: #fda4af;
+}
+.nav-admin-btn.active {
+    background: rgba(244, 63, 94, 0.16);
+    border-color: #fb7185;
+    color: #ffe4e6;
+}
+
+/* Login con Monitor Público en Vivo */
+.auth-split-layout {
+    min-height: 88vh;
+    display: grid;
+    grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+    padding: 16px 6px;
+}
+@media (max-width: 1080px) {
+    .auth-split-layout {
+        grid-template-columns: 1fr;
+    }
+    .auth-split-layout .auth-card {
+        max-width: 520px;
+        margin: 0 auto;
+    }
+}
+.public-player-name {
+    font-weight: 700;
+    color: var(--text-main);
+    cursor: default;
+    user-select: text;
+}
+
+/* Visor Interactivo de Efectos de Rareza en Configuración */
+.rarity-viewer-box {
+    margin-top: 14px;
+    padding: 14px;
+    border-radius: var(--radius-md);
+    background: linear-gradient(155deg, #081020, #111f38);
+    border: 1px solid var(--border-subtle);
+    display: grid;
+    grid-template-columns: 185px 1fr;
+    gap: 18px;
+    align-items: center;
+}
+@media (max-width: 620px) {
+    .rarity-viewer-box {
+        grid-template-columns: 1fr;
+        justify-items: center;
+    }
+}
+.rarity-viewer-stage {
+    width: 175px;
+    padding: 6px;
+}
+.rarity-tier-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.rarity-tier-btn {
+    padding: 6px 11px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-panel-alt);
+    color: var(--text-main);
+    font-weight: 800;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+.rarity-tier-btn.active {
+    border-color: var(--accent-cyan);
+    background: rgba(0, 212, 255, 0.16);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(0, 212, 255, 0.25);
+}
+
+/* Barras de progreso universales (Sets, Misiones, Logros) */
+.progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: #070e1b;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+}
+.progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent-cyan), var(--accent-blue));
+    transition: width 0.3s ease;
+}
+.progress-fill.gold {
+    background: linear-gradient(90deg, #f59e0b, #fde047);
+}
+.progress-fill.green {
+    background: linear-gradient(90deg, #059669, #34d399);
+}
+
+/* Tienda: Tarjetas de Sets y Apertura de Sobres */
+.shop-sets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+    gap: 14px;
+}
+.shop-set-card {
+    background: linear-gradient(165deg, var(--bg-panel-alt), var(--bg-panel));
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 12px;
+    transition: border-color 0.16s ease, transform 0.16s ease;
+}
+.shop-set-card:hover {
+    border-color: var(--border-bright);
+    transform: translateY(-2px);
+}
+.shop-card-tile {
+    background: var(--bg-panel-alt);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+}
+.owned-qty-badge {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 8;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 900;
+    background: rgba(6, 11, 22, 0.9);
+    border: 1px solid rgba(0, 212, 255, 0.5);
+    color: #bae6fd;
+    pointer-events: none;
+}
+.owned-qty-badge.zero {
+    border-color: rgba(239, 68, 68, 0.55);
+    color: #fca5a5;
+}
+.owned-qty-badge.excess {
+    border-color: rgba(250, 204, 21, 0.75);
+    color: #fde047;
+}
+
+.pack-reveal-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 14px;
+    margin-top: 12px;
+}
+.pack-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    align-items: center;
+}
+.pack-pull-badges {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: center;
+    min-height: 18px;
+}
+.pull-chip {
+    font-size: 9.5px;
+    font-weight: 900;
+    padding: 1px 6px;
+    border-radius: 999px;
+    text-transform: uppercase;
+}
+.pull-chip.new { background: rgba(16, 185, 129, 0.25); color: #6ee7b7; border: 1px solid #10b981; }
+.pull-chip.foil { background: rgba(236, 72, 153, 0.25); color: #f9a8d4; border: 1px solid #ec4899; }
+.pull-chip.excess { background: rgba(250, 204, 21, 0.2); color: #fde047; border: 1px solid #facc15; }
+
+/* Misiones, Logros y Medallas */
+.missions-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px;
+}
+.mission-card {
+    background: var(--bg-panel-alt);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+}
+.mission-card.claimable {
+    border-color: var(--accent-gold);
+    box-shadow: 0 0 18px rgba(250, 204, 21, 0.16);
+}
+.medals-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
+    gap: 12px;
+}
+.medal-card {
+    background: var(--bg-panel-alt);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 13px;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    transition: opacity 0.2s ease;
+}
+.medal-card.locked {
+    opacity: 0.48;
+    filter: grayscale(0.75);
+}
+.medal-emblem {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 21px;
+    flex-shrink: 0;
+    border: 2px solid rgba(255, 255, 255, 0.2);
+    background: #091120;
+}
+.medal-card[data-tier="bronze"] .medal-emblem { border-color: #d97706; background: radial-gradient(circle, rgba(217,119,6,0.32), #091120); }
+.medal-card[data-tier="silver"] .medal-emblem { border-color: #cbd5e1; background: radial-gradient(circle, rgba(203,213,225,0.32), #091120); }
+.medal-card[data-tier="gold"] .medal-emblem { border-color: #facc15; background: radial-gradient(circle, rgba(250,204,21,0.38), #091120); }
+.medal-card[data-tier="platinum"] .medal-emblem { border-color: #38bdf8; background: radial-gradient(circle, rgba(56,189,248,0.38), #091120); }
+.medal-card[data-tier="sovereign"] .medal-emblem { border-color: #f43f5e; box-shadow: 0 0 14px rgba(244,63,94,0.5); background: radial-gradient(circle, rgba(244,63,94,0.42), #091120); }
+
+/* Vitrina de 3 Cartas Favoritas en Perfil */
+.fav-cards-showcase {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(110px, 165px));
+    gap: 16px;
+    justify-content: center;
+    margin-top: 10px;
+}
+@media (max-width: 560px) {
+    .fav-cards-showcase {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+    }
+}
+.fav-card-slot {
+    aspect-ratio: 63 / 88;
+    border-radius: 8px;
+    border: 1.5px dashed rgba(148, 163, 184, 0.35);
+    background: rgba(8, 15, 29, 0.65);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 8px;
+    color: var(--text-muted);
+    font-size: 11.5px;
+}
+
+/* Panel de Administración: KPIs Interactivos y Estado de Cuentas */
+.admin-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+    gap: 12px;
+}
+.admin-kpi-card {
+    background: linear-gradient(160deg, var(--bg-panel-alt), var(--bg-panel));
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    padding: 13px 15px;
+    cursor: pointer;
+    text-align: left;
+    color: var(--text-main);
+    transition: all 0.16s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.admin-kpi-card:hover,
+.admin-kpi-card.active {
+    border-color: var(--accent-cyan);
+    box-shadow: 0 0 18px rgba(0, 212, 255, 0.18);
+    transform: translateY(-2px);
+}
+.admin-kpi-value {
+    font-size: 26px;
+    font-weight: 900;
+    line-height: 1.1;
+}
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+}
+.status-pill.active { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.45); }
+.status-pill.locked { background: rgba(245, 158, 11, 0.2); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.5); }
+.status-pill.banned { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.55); }
+.status-pill.admin { background: rgba(244, 63, 94, 0.2); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.5); }

@@ -1,9 +1,12 @@
 import { apiGet, apiPost, closeModal, esc, openModal, showToast } from './api.js';
 import { createCardElement, openCardInspector } from './cards-ui.js';
 import { getCatalogFilters } from './encyclopedia.js';
+import { openBuySingleCardModal } from './shop.js';
 
-export async function renderDeckBuilderView(root) {
+export async function renderDeckBuilderView(root, callbacks = {}) {
     let decksList = [];
+    let userCoins = 0;
+    let catalogPage = 1;
     let currentDeck = {
         id: 0,
         name: 'Mi Nuevo Mazo',
@@ -21,7 +24,7 @@ export async function renderDeckBuilderView(root) {
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                     <select id="db-deck-selector" style="width:230px;"></select>
                     <button type="button" id="db-new-btn" class="btn btn-sm">+ Nuevo</button>
-                    <button type="button" id="db-starter-btn" class="btn btn-sm">⚡ Starter Legal</button>
+                    <button type="button" id="db-shop-btn" class="btn btn-warning btn-sm">🏪 Tienda</button>
                     <button type="button" id="db-import-btn" class="btn btn-sm">📥 Importar</button>
                     <button type="button" id="db-export-btn" class="btn btn-sm">📤 Exportar</button>
                     <button type="button" id="db-test-hand-btn" class="btn btn-sm">🎲 Mano de Prueba</button>
@@ -75,7 +78,7 @@ export async function renderDeckBuilderView(root) {
             <!-- Columna Derecha: Buscador Integrado del Catálogo -->
             <div class="panel">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-                    <strong>🔍 Catálogo de Cartas (Clic en carta para añadir +1)</strong>
+                    <strong>🔍 Catálogo (Clic en carta = +1 · en gris = no la posees)</strong>
                     <span id="db-search-total" style="font-size:12px;color:var(--text-muted);"></span>
                 </div>
                 <form id="db-search-form" class="filters-grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr));">
@@ -87,6 +90,11 @@ export async function renderDeckBuilderView(root) {
                     <select name="level" id="db-level-sel"><option value="">Nivel: Todos</option></select>
                     <select name="rarity" id="db-rarity-sel"><option value="">Rareza: Todas</option></select>
                     <input type="text" name="digi_type" placeholder="Trait / Especie...">
+                    <select name="ownership">
+                        <option value="">Posesión: Todas</option>
+                        <option value="owned">Solo las que poseo</option>
+                        <option value="missing">Solo faltantes (x0)</option>
+                    </select>
                     <button type="submit" class="btn btn-primary btn-sm">Buscar</button>
                 </form>
 
@@ -124,14 +132,23 @@ export async function renderDeckBuilderView(root) {
 
         const existing = targetArr.find((x) => x.card_number === card.card_number);
         const maxCopies = Number(card.max_copies) || 4;
+        const ownedQty = Number(card.owned_qty ?? existing?.owned_qty ?? 0);
+        const nextQty = (existing?.quantity || 0) + 1;
+        if (nextQty > ownedQty) {
+            showToast(ownedQty === 0
+                ? `No posees ${card.name} (${card.card_number}). Cómprala con el botón 🛒 o consigue sobres en la Tienda.`
+                : `Solo posees x${ownedQty} copias de ${card.card_number}.`, 'error');
+            return;
+        }
         if (existing) {
             if (existing.quantity >= maxCopies) {
                 showToast(`Máximo ${maxCopies} copias permitidas para ${card.card_number}.`, 'error');
                 return;
             }
             existing.quantity += 1;
+            existing.owned_qty = ownedQty;
         } else {
-            targetArr.push({ ...card, quantity: 1, deck_zone: isEgg ? 'egg' : 'main' });
+            targetArr.push({ ...card, owned_qty: ownedQty, quantity: 1, deck_zone: isEgg ? 'egg' : 'main' });
         }
         dirty = true;
         renderDeckState();
@@ -156,6 +173,10 @@ export async function renderDeckBuilderView(root) {
                 showToast(`Máximo ${maxCopies} copias para ${cardNumber}.`, 'error');
                 return;
             }
+            if (delta > 0 && nextQty > Number(item.owned_qty ?? 0)) {
+                showToast(`Solo posees x${Number(item.owned_qty ?? 0)} copias de ${cardNumber}.`, 'error');
+                return;
+            }
             item.quantity = nextQty;
         }
         dirty = true;
@@ -177,9 +198,14 @@ export async function renderDeckBuilderView(root) {
 
             const cardEl = createCardElement(item, {
                 showRarityTag: false,
+                unownedGray: Number(item.owned_qty ?? 0) === 0,
                 onClick: () => addCardToCurrentDeck(item),
                 onContextMenu: () => openCardInspector(item),
             });
+            if (item.quantity > Number(item.owned_qty ?? 0)) {
+                cardEl.style.outline = '2px solid var(--accent-red)';
+                cardEl.title = `Faltan copias: incluyes x${item.quantity} pero posees x${Number(item.owned_qty ?? 0)}`;
+            }
 
             if (currentDeck.cover_card === item.card_number) {
                 cardEl.style.outline = '2px solid var(--accent-gold)';
@@ -214,7 +240,9 @@ export async function renderDeckBuilderView(root) {
 
             const badge = document.createElement('span');
             badge.className = 'qty-badge';
-            badge.textContent = `x${item.quantity}`;
+            badge.textContent = `x${item.quantity}/${Number(item.owned_qty ?? 0)}`;
+            badge.title = `En mazo x${item.quantity} · Posees x${Number(item.owned_qty ?? 0)}`;
+            if (item.quantity > Number(item.owned_qty ?? 0)) badge.style.color = '#f87171';
 
             const plus = document.createElement('button');
             plus.type = 'button';
@@ -240,10 +268,14 @@ export async function renderDeckBuilderView(root) {
         eggCountEl.textContent = String(eTotal);
         mainCountEl.textContent = String(mTotal);
 
-        const isLegal = mTotal === 50 && eTotal >= 0 && eTotal <= 5;
+        const missingCount = [...currentDeck.egg_cards, ...currentDeck.main_cards]
+            .filter((c) => c.quantity > Number(c.owned_qty ?? 0)).length;
+        const isLegal = mTotal === 50 && eTotal >= 0 && eTotal <= 5 && missingCount === 0;
         legalityPill.textContent = isLegal
             ? `✅ LEGAL (${mTotal}/50 + ${eTotal} Eggs)`
-            : `⚠️ ${mTotal}/50 Main · ${eTotal}/5 Eggs`;
+            : (missingCount > 0
+                ? `⛔ ${missingCount} carta(s) sin copias suficientes`
+                : `⚠️ ${mTotal}/50 Main · ${eTotal}/5 Eggs`);
         legalityPill.style.background = isLegal ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)';
         legalityPill.style.color = isLegal ? '#34d399' : '#fbbf24';
 
@@ -298,7 +330,7 @@ export async function renderDeckBuilderView(root) {
         decksList.forEach((d) => {
             const opt = document.createElement('option');
             opt.value = String(d.id);
-            opt.textContent = `${d.is_valid ? '✅' : '⚠️'} ${d.name} (${d.main_count}/50)`;
+            opt.textContent = `${d.is_valid ? '✅' : (d.missing_cards ? '⛔' : '⚠️')} ${d.name} (${d.main_count}/50)`;
             deckSel.appendChild(opt);
         });
 
@@ -385,30 +417,8 @@ export async function renderDeckBuilderView(root) {
         }
     });
 
-    root.querySelector('#db-starter-btn')?.addEventListener('click', () => {
-        openModal('⚡ Generar Mazo Starter Oficial (50 Main + 5 Digi-Eggs)', (body) => {
-            body.innerHTML = `
-                <p>Elige un arquetipo preconstruido 100% legal listo para jugar o personalizar:</p>
-                <div class="stats-cards-row">
-                    <button type="button" class="btn btn-danger" data-arch="red_greymon">🔥 Rojo: Furia Carmesí</button>
-                    <button type="button" class="btn btn-primary" data-arch="blue_garurumon">❄️ Azul: Tormenta Glacial</button>
-                    <button type="button" class="btn" data-arch="black_blocker">🛡️ Negro: Muralla Cibernética</button>
-                    <button type="button" class="btn" style="border-color:var(--accent-purple)" data-arch="purple_shadow">🌑 Morado: Legión Abisal</button>
-                </div>
-            `;
-            body.querySelectorAll('[data-arch]').forEach((b) => {
-                b.addEventListener('click', async () => {
-                    try {
-                        const res = await apiPost('api/decks.php', 'starter', { archetype: b.dataset.arch });
-                        closeModal();
-                        showToast('Mazo Starter creado.', 'success');
-                        await refreshDecksSelector(res.deck.id);
-                    } catch (err) {
-                        showToast(err.message, 'error');
-                    }
-                });
-            });
-        }, '620px');
+    root.querySelector('#db-shop-btn')?.addEventListener('click', () => {
+        if (typeof callbacks.onNavigate === 'function') callbacks.onNavigate('shop');
     });
 
     root.querySelector('#db-import-btn')?.addEventListener('click', () => {
@@ -524,9 +534,27 @@ export async function renderDeckBuilderView(root) {
         addOpts('#db-rarity-sel', meta.rarities, (r) => ({ v: r, l: r }));
     } catch (_) {}
 
+    async function refreshUserCoins() {
+        try {
+            const s = await apiGet('api/auth.php', { action: 'session' });
+            if (s?.user) {
+                userCoins = Number(s.user.coins ?? 0);
+                if (typeof callbacks.onUserUpdated === 'function') callbacks.onUserUpdated(s.user);
+            }
+        } catch (_) {}
+    }
+
+    function syncDeckOwnership(cardNumber, ownedQty) {
+        [...currentDeck.egg_cards, ...currentDeck.main_cards].forEach((c) => {
+            if (c.card_number === cardNumber) c.owned_qty = ownedQty;
+        });
+        renderDeckState();
+    }
+
     async function searchCatalog(page = 1) {
+        catalogPage = page;
         const fd = new FormData(searchForm);
-        const params = { action: 'search', page, per_page: 24, exclude_tokens: 1 };
+        const params = { action: 'search', page, per_page: 24, exclude_tokens: 1, include_ownership: 1 };
         fd.forEach((v, k) => {
             if (String(v).trim() !== '') params[k] = String(v).trim();
         });
@@ -535,11 +563,21 @@ export async function renderDeckBuilderView(root) {
             catTotal.textContent = `${res.pagination.total} cartas`;
             catGrid.innerHTML = '';
             res.cards.forEach((c) => {
+                const owned = Number(c.owned_qty ?? 0);
                 const wrap = document.createElement('div');
                 wrap.style.display = 'flex';
                 wrap.style.flexDirection = 'column';
                 wrap.style.gap = '3px';
+                wrap.style.position = 'relative';
+
+                const ownBadge = document.createElement('span');
+                ownBadge.className = `owned-qty-badge ${owned === 0 ? 'zero' : (owned >= 5 ? 'excess' : '')}`;
+                ownBadge.style.top = '6px';
+                ownBadge.style.left = '6px';
+                ownBadge.textContent = `Posees: x${owned}`;
+
                 const el = createCardElement(c, {
+                    unownedGray: owned === 0,
                     onClick: () => addCardToCurrentDeck(c),
                     onContextMenu: () => openCardInspector(c),
                 });
@@ -547,9 +585,30 @@ export async function renderDeckBuilderView(root) {
                 sub.style.fontSize = '10.5px';
                 sub.style.display = 'flex';
                 sub.style.justifyContent = 'space-between';
-                sub.innerHTML = `<span>${esc(c.card_number)}</span><button type="button" class="rival-link" style="font-size:10.5px;">Ver</button>`;
-                sub.querySelector('button').addEventListener('click', () => openCardInspector(c));
-                wrap.append(el, sub);
+                sub.style.alignItems = 'center';
+                sub.style.gap = '4px';
+                sub.innerHTML = `<span>${esc(c.card_number)}</span>`;
+
+                const buyBtn = document.createElement('button');
+                buyBtn.type = 'button';
+                buyBtn.className = owned === 0 ? 'btn btn-warning btn-sm' : 'btn btn-sm';
+                buyBtn.style.padding = '1px 6px';
+                buyBtn.style.fontSize = '10.5px';
+                buyBtn.textContent = owned === 0 ? `🛒 ${c.buy_base_price ?? ''}🪙` : '🛒 +';
+                buyBtn.title = 'Comprar esta carta en la Tienda';
+                buyBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    openBuySingleCardModal({ ...c, unlocked_rarity: owned > 0 ? c.rarity : 'C' }, null, userCoins, async (r) => {
+                        if (r.user) {
+                            userCoins = Number(r.user.coins ?? 0);
+                            if (typeof callbacks.onUserUpdated === 'function') callbacks.onUserUpdated(r.user);
+                        }
+                        syncDeckOwnership(c.card_number, Number(r.owned_qty ?? 0));
+                        await searchCatalog(catalogPage);
+                    });
+                });
+                sub.appendChild(buyBtn);
+                wrap.append(ownBadge, el, sub);
                 catGrid.appendChild(wrap);
             });
 
@@ -581,5 +640,5 @@ export async function renderDeckBuilderView(root) {
         searchCatalog(1);
     });
 
-    await Promise.all([refreshDecksSelector(), searchCatalog(1)]);
+    await Promise.all([refreshDecksSelector(), searchCatalog(1), refreshUserCoins()]);
 }

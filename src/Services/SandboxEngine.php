@@ -758,6 +758,100 @@ final class SandboxEngine
             self::recordCleanCompletionInTransaction($pdo, $p2Id, $matchType, $duration, $turnNumber);
         }
 
+        // Recompensas de economía (Monedas por partida, Ascenso de División, Misiones y Logros/Medallas)
+        $endRewards = [
+            1 => ['coins_earned' => 0, 'division_up' => null, 'tier_demoted' => false, 'new_achievements' => []],
+            2 => ['coins_earned' => 0, 'division_up' => null, 'tier_demoted' => false, 'new_achievements' => []],
+        ];
+
+        $p1Abandoned = $isLoneExitP1Left
+            || $reason === 'double_disconnect'
+            || (in_array($reason, ['abandon', 'abandon_disconnect'], true) && $winnerSlot === 2);
+        $p2Abandoned = $isLoneExitP2Left
+            || $reason === 'double_disconnect'
+            || (in_array($reason, ['abandon', 'abandon_disconnect'], true) && $winnerSlot === 1);
+
+        $grantMatchCoins = static function (int $slot, int $uid, int $amount, string $summary) use ($pdo, &$endRewards): void {
+            if ($uid <= 0 || $amount <= 0) {
+                return;
+            }
+            $pdo->prepare("UPDATE users SET coins = coins + :c WHERE id = :id")
+                ->execute([':c' => $amount, ':id' => $uid]);
+            ProgressionService::logEconomyTx($pdo, $uid, 'match_reward', $summary, $amount, 0, 0);
+            $endRewards[$slot]['coins_earned'] += $amount;
+        };
+
+        if (in_array($matchType, ['casual', 'ranked'], true) && !$isLoneNoPenalty) {
+            $winCoins = ($matchType === 'ranked') ? 100 : 50;
+            $cleanParticipation = ($duration >= 45 || $turnNumber >= 3);
+            $modeLabel = ($matchType === 'ranked') ? 'Ranked' : 'Casual';
+
+            if ($isDraw) {
+                if (!$p1Abandoned && $cleanParticipation) {
+                    $grantMatchCoins(1, $p1Id, 15, "Empate limpio en partida {$modeLabel}");
+                    ProgressionService::recordMissionProgressInTransaction($pdo, $p1Id, 'matches_played', 1);
+                }
+                if (!$p2Abandoned && $cleanParticipation) {
+                    $grantMatchCoins(2, $p2Id, 15, "Empate limpio en partida {$modeLabel}");
+                    ProgressionService::recordMissionProgressInTransaction($pdo, $p2Id, 'matches_played', 1);
+                }
+            } elseif ($winnerSlot === 1) {
+                $grantMatchCoins(1, $p1Id, $winCoins, "Victoria en partida {$modeLabel}");
+                ProgressionService::recordMissionProgressInTransaction($pdo, $p1Id, 'matches_played', 1);
+                ProgressionService::recordMissionProgressInTransaction($pdo, $p1Id, 'matches_won', 1);
+                if ($matchType === 'ranked') {
+                    ProgressionService::recordMissionProgressInTransaction($pdo, $p1Id, 'ranked_won', 1);
+                }
+                if (!$p2Abandoned && $cleanParticipation) {
+                    $grantMatchCoins(2, $p2Id, 15, "Participación completa en partida {$modeLabel}");
+                    ProgressionService::recordMissionProgressInTransaction($pdo, $p2Id, 'matches_played', 1);
+                }
+            } elseif ($winnerSlot === 2) {
+                $grantMatchCoins(2, $p2Id, $winCoins, "Victoria en partida {$modeLabel}");
+                ProgressionService::recordMissionProgressInTransaction($pdo, $p2Id, 'matches_played', 1);
+                ProgressionService::recordMissionProgressInTransaction($pdo, $p2Id, 'matches_won', 1);
+                if ($matchType === 'ranked') {
+                    ProgressionService::recordMissionProgressInTransaction($pdo, $p2Id, 'ranked_won', 1);
+                }
+                if (!$p1Abandoned && $cleanParticipation) {
+                    $grantMatchCoins(1, $p1Id, 15, "Participación completa en partida {$modeLabel}");
+                    ProgressionService::recordMissionProgressInTransaction($pdo, $p1Id, 'matches_played', 1);
+                }
+            }
+        }
+
+        if ($matchType === 'ranked') {
+            $eBefore1 = (int)($matchRow['elo_before_p1'] ?? 1000);
+            $eAfter1 = max(100, $eBefore1 + $eloDelta1);
+            $oldTier1 = ProgressionService::getTierIndexByElo($eBefore1);
+            $newTier1 = ProgressionService::getTierIndexByElo($eAfter1);
+            if ($newTier1 > $oldTier1) {
+                $promo1 = ProgressionService::processDivisionPromotionInTransaction($pdo, $p1Id, $eAfter1);
+                if (!empty($promo1)) {
+                    $endRewards[1]['division_up'] = $promo1;
+                }
+            } elseif ($newTier1 < $oldTier1) {
+                $endRewards[1]['tier_demoted'] = true;
+            }
+
+            $eBefore2 = (int)($matchRow['elo_before_p2'] ?? 1000);
+            $eAfter2 = max(100, $eBefore2 + $eloDelta2);
+            $oldTier2 = ProgressionService::getTierIndexByElo($eBefore2);
+            $newTier2 = ProgressionService::getTierIndexByElo($eAfter2);
+            if ($newTier2 > $oldTier2) {
+                $promo2 = ProgressionService::processDivisionPromotionInTransaction($pdo, $p2Id, $eAfter2);
+                if (!empty($promo2)) {
+                    $endRewards[2]['division_up'] = $promo2;
+                }
+            } elseif ($newTier2 < $oldTier2) {
+                $endRewards[2]['tier_demoted'] = true;
+            }
+        }
+
+        $endRewards[1]['new_achievements'] = ProgressionService::evaluateAndUnlockAchievementsInTransaction($pdo, $p1Id);
+        $endRewards[2]['new_achievements'] = ProgressionService::evaluateAndUnlockAchievementsInTransaction($pdo, $p2Id);
+        $state['end_rewards'] = $endRewards;
+
         $state['phase'] = 'finished';
         $state['combat'] = null;
         $state['result_proposal'] = null;
@@ -913,7 +1007,30 @@ final class SandboxEngine
 
         $catalog = CardService::getCardsMap(array_keys($visibleCardNumbers));
 
-        $hydrateVisible = static function (string $instId) use (&$state, &$catalog): array {
+        $p1UserId = (int)$matchRow['player1_id'];
+        $p2UserId = (int)($matchRow['player2_id'] ?? 0);
+        $ownerRarities = [1 => [], 2 => []];
+        if (!empty($visibleCardNumbers)) {
+            $visCodes = array_keys($visibleCardNumbers);
+            $ph = implode(',', array_fill(0, count($visCodes), '?'));
+            $urStmt = $pdo->prepare("
+                SELECT user_id, card_number, unlocked_rarity
+                FROM user_cards
+                WHERE user_id IN (?, ?) AND card_number IN ($ph)
+            ");
+            $urStmt->execute(array_merge([$p1UserId, $p2UserId], $visCodes));
+            foreach ($urStmt->fetchAll(PDO::FETCH_ASSOC) as $urr) {
+                $rUid = (int)$urr['user_id'];
+                if ($rUid === $p1UserId) {
+                    $ownerRarities[1][$urr['card_number']] = (string)$urr['unlocked_rarity'];
+                }
+                if ($p2UserId > 0 && $rUid === $p2UserId) {
+                    $ownerRarities[2][$urr['card_number']] = (string)$urr['unlocked_rarity'];
+                }
+            }
+        }
+
+        $hydrateVisible = static function (string $instId) use (&$state, &$catalog, &$ownerRarities): array {
             $inst = $state['cards'][$instId] ?? null;
             if (!$inst) {
                 return ['id' => $instId, 'hidden' => true];
@@ -937,7 +1054,7 @@ final class SandboxEngine
                         'dp' => $td['dp'] ?? 3000,
                         'stage' => $td['stage'] ?? 'Token',
                         'attribute' => $td['attribute'] ?? 'Unknown',
-                        'rarity' => 'P',
+                        'rarity' => 'C',
                         'digi_types' => $td['digi_types'] ?? ['Token'],
                         'main_effect' => $td['effect'] ?? 'Ficha de Token generada en partida (se elimina del juego al salir del campo).',
                         'source_effect' => null,
@@ -947,20 +1064,25 @@ final class SandboxEngine
                 ];
             }
             $cn = (string)$inst['card_number'];
+            $ownerSlot = (int)($inst['owner'] ?? 1);
+            $baseCard = $catalog[$cn] ?? [
+                'card_number' => $cn,
+                'name' => $inst['name'] ?? $cn,
+                'type' => $inst['is_egg'] ? 'Digi-Egg' : 'Digimon',
+                'color' => 'White',
+                'rarity' => 'C',
+                'image_url' => 'https://images.digimoncard.io/images/cards/' . rawurlencode($cn) . '.webp',
+            ];
+            $baseCard['catalog_rarity'] = $baseCard['rarity'] ?? 'C';
+            $baseCard['rarity'] = $ownerRarities[$ownerSlot][$cn] ?? 'C';
+
             return [
                 'id' => $instId,
                 'owner' => $inst['owner'],
                 'hidden' => false,
                 'is_egg' => (bool)$inst['is_egg'],
                 'is_token' => false,
-                'card' => $catalog[$cn] ?? [
-                    'card_number' => $cn,
-                    'name' => $inst['name'] ?? $cn,
-                    'type' => $inst['is_egg'] ? 'Digi-Egg' : 'Digimon',
-                    'color' => 'White',
-                    'rarity' => 'C',
-                    'image_url' => 'https://images.digimoncard.io/images/cards/' . rawurlencode($cn) . '.webp',
-                ],
+                'card' => $baseCard,
             ];
         };
 
@@ -1189,6 +1311,15 @@ final class SandboxEngine
                 'rival_elo_after' => $eloAfterRival,
                 'rival_tier_before' => $rivalTierBefore,
                 'rival_tier_after' => $rivalTierAfter,
+                'tier_changed' => ($meTierBefore['code'] !== $meTierAfter['code']),
+                'tier_promoted' => (ProgressionService::getTierIndexByElo($eloAfterMe) > ProgressionService::getTierIndexByElo($eloBeforeMe)),
+                'tier_demoted' => (ProgressionService::getTierIndexByElo($eloAfterMe) < ProgressionService::getTierIndexByElo($eloBeforeMe)),
+                'rewards' => $state['end_rewards'][$viewerSlot] ?? [
+                    'coins_earned' => 0,
+                    'division_up' => null,
+                    'tier_demoted' => false,
+                    'new_achievements' => [],
+                ],
                 'summary' => [
                     'total_actions' => $statsBySlot[1]['actions'] + $statsBySlot[2]['actions'],
                     'me' => $buildPlayerEndSummary($viewerSlot, $rivalSlot),
@@ -1898,13 +2029,26 @@ final class SandboxEngine
                         $cns[] = $state['cards'][$sid]['card_number'];
                     }
                     $cat = CardService::getCardsMap($cns);
+                    $myRarMap = [];
+                    if (!empty($cns)) {
+                        $uCns = array_values(array_unique($cns));
+                        $ph = implode(',', array_fill(0, count($uCns), '?'));
+                        $rStmt = $pdo->prepare("SELECT card_number, unlocked_rarity FROM user_cards WHERE user_id = ? AND card_number IN ($ph)");
+                        $rStmt->execute(array_merge([$userId], $uCns));
+                        foreach ($rStmt->fetchAll(PDO::FETCH_ASSOC) as $rr) {
+                            $myRarMap[$rr['card_number']] = (string)$rr['unlocked_rarity'];
+                        }
+                    }
                     $items = [];
                     foreach ($slice as $idx => $sid) {
                         $cn = $state['cards'][$sid]['card_number'];
+                        $cardObj = $cat[$cn] ?? ['card_number' => $cn, 'name' => $cn, 'rarity' => 'C'];
+                        $cardObj['catalog_rarity'] = $cardObj['rarity'] ?? 'C';
+                        $cardObj['rarity'] = $myRarMap[$cn] ?? 'C';
                         $items[] = [
                             'id' => $sid,
                             'position' => $idx + 1,
-                            'card' => $cat[$cn] ?? ['card_number' => $cn, 'name' => $cn],
+                            'card' => $cardObj,
                         ];
                     }
                     $privateView = ['zone' => 'deck', 'mode' => $mode, 'cards' => $items];
@@ -1978,14 +2122,27 @@ final class SandboxEngine
                         $cns[] = $state['cards'][$s['id']]['card_number'];
                     }
                     $cat = CardService::getCardsMap($cns);
+                    $myRarMap = [];
+                    if (!empty($cns)) {
+                        $uCns = array_values(array_unique($cns));
+                        $ph = implode(',', array_fill(0, count($uCns), '?'));
+                        $rStmt = $pdo->prepare("SELECT card_number, unlocked_rarity FROM user_cards WHERE user_id = ? AND card_number IN ($ph)");
+                        $rStmt->execute(array_merge([$userId], $uCns));
+                        foreach ($rStmt->fetchAll(PDO::FETCH_ASSOC) as $rr) {
+                            $myRarMap[$rr['card_number']] = (string)$rr['unlocked_rarity'];
+                        }
+                    }
                     $items = [];
                     foreach ($p['security'] as $idx => $s) {
                         $cn = $state['cards'][$s['id']]['card_number'];
+                        $cardObj = $cat[$cn] ?? ['card_number' => $cn, 'name' => $cn, 'rarity' => 'C'];
+                        $cardObj['catalog_rarity'] = $cardObj['rarity'] ?? 'C';
+                        $cardObj['rarity'] = $myRarMap[$cn] ?? 'C';
                         $items[] = [
                             'id' => $s['id'],
                             'position' => $idx + 1,
                             'face_up' => (bool)$s['face_up'],
-                            'card' => $cat[$cn] ?? ['card_number' => $cn, 'name' => $cn],
+                            'card' => $cardObj,
                         ];
                     }
                     $privateView = ['zone' => 'security', 'cards' => $items];
@@ -2162,6 +2319,9 @@ final class SandboxEngine
                                 $bonusTxt = ' y robó 1 carta por evolución';
                             }
                             $logMsg = "🧬 {$actorName} digievolucionó a {$prevLabel} en {$cardLabel}{$bonusTxt}.";
+                            if (in_array((string)$matchRow['match_type'], ['casual', 'ranked'], true)) {
+                                ProgressionService::recordMissionProgressInTransaction($pdo, $userId, 'digivolutions', 1);
+                            }
                         } elseif ($to === 'source_bottom') {
                             array_unshift($targetStack['sources'], $instId);
                             $logMsg = "{$actorName} colocó {$cardLabel} como fuente de evolución inferior debajo de {$prevLabel}.";

@@ -33,7 +33,7 @@ export function renderHelpView(root) {
                 <h1 class="section-title">❓ Academia y Guía Completa — Digimon Card Game</h1>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                     <button type="button" id="help-open-pdfs-top" class="btn btn-sm btn-primary">📜 Abrir Reglas Oficiales (PDF)</button>
-                    <span class="mode-badge">Reglas Oficiales + Ranked MMR + Sandbox</span>
+                    <span class="mode-badge">Reglas + Economía + Ranked MMR + Sandbox</span>
                 </div>
             </div>
 
@@ -44,8 +44,9 @@ export function renderHelpView(root) {
                 <button type="button" class="btn" data-htab="combat">4. Combate y Seguridad</button>
                 <button type="button" class="btn" data-htab="keywords">5. Glosario de Keywords</button>
                 <button type="button" class="btn" data-htab="sandbox">6. Uso del Tablero Sandbox</button>
-                <button type="button" class="btn" data-htab="ranked">7. Ranked, MMR y Abandonos</button>
-                <button type="button" class="btn" data-htab="pdfs">8. Documentos PDF Oficiales</button>
+                <button type="button" class="btn" data-htab="economy">7. Colección, Tienda y Rarezas</button>
+                <button type="button" class="btn" data-htab="ranked">8. Ranked, MMR y Abandonos</button>
+                <button type="button" class="btn" data-htab="pdfs">9. Documentos PDF Oficiales</button>
             </div>
 
             <div id="help-tab-body"></div>
@@ -170,6 +171,28 @@ export function renderHelpView(root) {
             };
             kwInput.addEventListener('input', () => drawKw(kwInput.value));
             drawKw();
+        } else if (key === 'economy') {
+            tabBody.innerHTML = `
+                <div class="stats-cards-row">
+                    <div class="stat-card">
+                        <h3 style="margin-top:0;color:#fde047;">🪙 Los 3 Consumibles del Juego</h3>
+                        <ul>
+                            <li><strong>🪙 Monedas de Juego:</strong> Se obtienen al ganar partidas <em>Casual</em> (<strong>+50🪙</strong>) y <em>Ranked</em> (<strong>+100🪙</strong>), por participación limpia (<strong>+15🪙</strong>), misiones, logros y ascensos de división. Sirven para comprar sobres y cartas específicas.</li>
+                            <li><strong>💎 Puntos de Desarme:</strong> Se consiguen al desarmar copias repetidas (5.ª copia en adelante), completar misiones y subir de división. Sirven para mejorar el acabado visual (rareza) de todas las copias de una carta.</li>
+                            <li><strong>📦 Sobres Gratis:</strong> Se ganan al ascender a nuevas divisiones Ranked y mediante logros especiales. Permiten abrir gratis sobres de 12 cartas del Set que elijas en la Tienda.</li>
+                        </ul>
+                    </div>
+                    <div class="stat-card">
+                        <h3 style="margin-top:0;color:var(--accent-cyan);">🏪 Sobres, Cartas Individuales y Regla x5+</h3>
+                        <ul>
+                            <li><strong>Mazo de Inicio:</strong> Al registrar tu cuenta recibes tu Mazo Inicial listo para jugar. El resto de cartas se desbloquean en la <strong>Tienda</strong>.</li>
+                            <li><strong>Sobres (250🪙 · 12 cartas):</strong> Cada carta tiene % de aparición según rareza de catálogo (<code>C 62%</code> a <code>SEC 0.6%</code>) y % independiente de salir ya con acabado Foil (<code>U</code> hasta <code>SP 0.05%</code>).</li>
+                            <li><strong>Protección de 4 Copias:</strong> Solo puedes vender o desarmar cartas cuando posees <strong>al menos 5 copias iguales</strong> (tus primeras 4 copias jugables nunca se pierden).</li>
+                            <li><strong>Mejora Global de Rareza:</strong> Todas las cartas inician en <code>C</code> (mate sin foil). Al mejorar una carta (<code>C → U → R → SR → SEC → SP</code>), se mejoran todas tus copias de esa carta. Puedes previsualizar los 6 efectos distintos en <strong>⚙️ Configuración</strong>.</li>
+                        </ul>
+                    </div>
+                </div>
+            `;
         } else if (key === 'ranked') {
             tabBody.innerHTML = `
                 <div class="stats-cards-row">
@@ -191,16 +214,16 @@ export function renderHelpView(root) {
                                 <tr><th>División</th><th>MMR Requerido</th><th>Recompensa</th></tr>
                             </thead>
                             <tbody>
-                                <tr><td style="color:#94a3b8;font-weight:800;">In-Training</td><td>100 – 949</td><td>Rango Inicial</td></tr>
+                                <tr><td style="color:#94a3b8;font-weight:800;">In-Training</td><td>100 – 949</td><td>División de descenso (&lt;950 MMR)</td></tr>
                                 <tr><td style="color:#10b981;font-weight:800;">Rookie</td><td>950 – 1049</td><td>Base Estándar (1000 MMR)</td></tr>
-                                <tr><td style="color:#3b82f6;font-weight:800;">Champion</td><td>1050 – 1149</td><td>Competidor Consolidado</td></tr>
-                                <tr><td style="color:#a855f7;font-weight:800;">Ultimate</td><td>1150 – 1249</td><td>Título <em>Estratega Supremo</em> (1200+)</td></tr>
-                                <tr><td style="color:#facc15;font-weight:800;">Mega</td><td>1250 – 1399</td><td>Alta Clasificación</td></tr>
-                                <tr><td style="color:#f43f5e;font-weight:800;">Ultra / Soberano</td><td>1400+</td><td>Título <em>Soberano Digital</em> (1400+)</td></tr>
+                                <tr><td style="color:#3b82f6;font-weight:800;">Champion</td><td>1050 – 1149</td><td>+300🪙 +80💎 +1📦 y Título</td></tr>
+                                <tr><td style="color:#a855f7;font-weight:800;">Ultimate</td><td>1150 – 1249</td><td>+600🪙 +180💎 +2📦 y Título</td></tr>
+                                <tr><td style="color:#facc15;font-weight:800;">Mega</td><td>1250 – 1399</td><td>+1000🪙 +350💎 +3📦 y Título</td></tr>
+                                <tr><td style="color:#f43f5e;font-weight:800;">Ultra / Soberano</td><td>1400+</td><td>+2000🪙 +750💎 +5📦 y Título</td></tr>
                             </tbody>
                         </table>
                         <p style="font-size:12px;color:var(--text-muted);margin:8px 0 0;">
-                            La cola Ranked busca primero oponentes dentro de <code>±150 MMR</code>, ampliando la ventana <code>+80 MMR</code> cada 10 segundos.
+                            Así como subes de división ganando MMR, también <strong>bajas de división</strong> si pierdes MMR por debajo del umbral. Las recompensas de ascenso se entregan <strong>1 sola vez</strong> por cada división máxima alcanzada.
                         </p>
                     </div>
                 </div>

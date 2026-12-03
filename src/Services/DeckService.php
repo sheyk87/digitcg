@@ -15,7 +15,10 @@ final class DeckService
         $stmt = $pdo->prepare("
             SELECT d.id, d.name, d.description, d.cover_card, d.primary_color,
                    d.main_count, d.egg_count, d.is_valid, d.updated_at,
-                   c.has_local_image
+                   c.has_local_image,
+                   (SELECT COUNT(*) FROM deck_cards dc
+                    LEFT JOIN user_cards uc ON uc.user_id = d.user_id AND uc.card_number = dc.card_number
+                    WHERE dc.deck_id = d.id AND dc.quantity > COALESCE(uc.quantity, 0)) AS missing_entries
             FROM decks d
             LEFT JOIN cards c ON c.card_number = d.cover_card
             WHERE d.user_id = :uid
@@ -26,6 +29,7 @@ final class DeckService
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $cn = (string)$r['cover_card'];
             $hasLocal = ((int)($r['has_local_image'] ?? 0)) === 1;
+            $missingEntries = (int)($r['missing_entries'] ?? 0);
             $decks[] = [
                 'id' => (int)$r['id'],
                 'name' => $r['name'],
@@ -37,7 +41,8 @@ final class DeckService
                 'primary_color' => $r['primary_color'],
                 'main_count' => (int)$r['main_count'],
                 'egg_count' => (int)$r['egg_count'],
-                'is_valid' => ((int)$r['is_valid'] === 1),
+                'is_valid' => ((int)$r['is_valid'] === 1) && ($missingEntries === 0),
+                'missing_cards' => ($missingEntries > 0),
                 'updated_at' => $r['updated_at'],
             ];
         }
@@ -55,19 +60,34 @@ final class DeckService
         }
 
         $cStmt = $pdo->prepare("
-            SELECT dc.card_number, dc.deck_zone, dc.quantity, c.*
+            SELECT dc.card_number, dc.deck_zone, dc.quantity, c.*,
+                   COALESCE(uc.quantity, 0) AS owned_qty,
+                   COALESCE(uc.unlocked_rarity, 'C') AS unlocked_rarity
             FROM deck_cards dc
             INNER JOIN cards c ON c.card_number = dc.card_number
+            LEFT JOIN user_cards uc ON uc.user_id = :uid AND uc.card_number = dc.card_number
             WHERE dc.deck_id = :did
             ORDER BY dc.deck_zone ASC, ISNULL(c.level) ASC, c.level ASC, ISNULL(c.play_cost) ASC, c.play_cost ASC, c.card_number ASC
         ");
-        $cStmt->execute([':did' => $deckId]);
+        $cStmt->execute([':uid' => $userId, ':did' => $deckId]);
 
         $main = [];
         $egg = [];
+        $missingEntries = 0;
         foreach ($cStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
             $item = CardService::formatCardForClient($row);
-            $item['quantity'] = (int)$row['quantity'];
+            $catTier = ShopService::normalizeCatalogTier($item['rarity']);
+            $ownedQty = (int)($row['owned_qty'] ?? 0);
+            $qty = (int)$row['quantity'];
+            if ($qty > $ownedQty) {
+                $missingEntries++;
+            }
+            $item['catalog_rarity'] = $item['rarity'];
+            $item['catalog_tier'] = $catTier;
+            $item['owned_qty'] = $ownedQty;
+            $item['rarity'] = $ownedQty > 0 ? ((string)$row['unlocked_rarity'] ?: 'C') : 'C';
+            $item['buy_base_price'] = ShopService::calculateSinglePrice($catTier, 'C');
+            $item['quantity'] = $qty;
             $item['deck_zone'] = $row['deck_zone'];
             if ($row['deck_zone'] === 'egg') {
                 $egg[] = $item;
@@ -84,7 +104,8 @@ final class DeckService
             'primary_color' => $deck['primary_color'],
             'main_count' => (int)$deck['main_count'],
             'egg_count' => (int)$deck['egg_count'],
-            'is_valid' => ((int)$deck['is_valid'] === 1),
+            'is_valid' => ((int)$deck['is_valid'] === 1) && ($missingEntries === 0),
+            'missing_cards' => ($missingEntries > 0),
             'main_cards' => $main,
             'egg_cards' => $egg,
         ];
@@ -93,7 +114,7 @@ final class DeckService
     /**
      * Guarda un mazo validando copias máximas, tipos (Main vs Digi-Egg) y legalidad oficial (50 + 0..5).
      */
-    public static function saveDeck(int $userId, array $payload): array
+    public static function saveDeck(int $userId, array $payload, bool $bypassOwnership = false): array
     {
         $pdo = Database::getConnection();
 
@@ -134,13 +155,22 @@ final class DeckService
         }
 
         $cardCatalog = [];
+        $ownedByCard = [];
         if (!empty($qtyByCard)) {
             $codes = array_keys($qtyByCard);
             $placeholders = implode(',', array_fill(0, count($codes), '?'));
-            $stmt = $pdo->prepare("SELECT card_number, type, color, level, dp, max_copies FROM cards WHERE card_number IN ($placeholders)");
+            $stmt = $pdo->prepare("SELECT card_number, name, type, color, level, dp, max_copies FROM cards WHERE card_number IN ($placeholders)");
             $stmt->execute($codes);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
                 $cardCatalog[$r['card_number']] = $r;
+            }
+
+            if (!$bypassOwnership) {
+                $ownStmt = $pdo->prepare("SELECT card_number, quantity FROM user_cards WHERE user_id = ? AND card_number IN ($placeholders)");
+                $ownStmt->execute(array_merge([$userId], $codes));
+                foreach ($ownStmt->fetchAll(PDO::FETCH_ASSOC) as $or) {
+                    $ownedByCard[$or['card_number']] = (int)$or['quantity'];
+                }
             }
         }
 
@@ -170,6 +200,16 @@ final class DeckService
                     'ok' => false,
                     'error' => "La carta $cn permite un máximo de $maxCopies copias.",
                 ];
+            }
+            if (!$bypassOwnership) {
+                $ownedQty = $ownedByCard[$cn] ?? 0;
+                if ($qty > $ownedQty) {
+                    $cName = $meta['name'] ?? $cn;
+                    return [
+                        'ok' => false,
+                        'error' => "No posees suficientes copias de {$cName} ({$cn}): tienes {$ownedQty} en tu colección e intentas incluir {$qty}. Adquiérelas en la Tienda.",
+                    ];
+                }
             }
 
             $zone = ($meta['type'] === 'Digi-Egg') ? 'egg' : 'main';
@@ -351,7 +391,7 @@ final class DeckService
             return ['ok' => false, 'error' => 'No se detectaron códigos de cartas válidos (ejemplo: 4 BT1-010).'];
         }
 
-        // Recortar preventivamente al máximo permitido por carta para facilitar importación limpia
+        // Recortar preventivamente al máximo permitido y a las copias que el jugador posee en su colección
         $pdo = Database::getConnection();
         $codes = array_keys($counts);
         $placeholders = implode(',', array_fill(0, count($codes), '?'));
@@ -362,30 +402,53 @@ final class DeckService
             $validCodes[$r['card_number']] = (int)$r['max_copies'];
         }
 
+        $ownStmt = $pdo->prepare("SELECT card_number, quantity FROM user_cards WHERE user_id = ? AND card_number IN ($placeholders)");
+        $ownStmt->execute(array_merge([$userId], $codes));
+        $ownedMap = [];
+        foreach ($ownStmt->fetchAll(PDO::FETCH_ASSOC) as $or) {
+            $ownedMap[$or['card_number']] = (int)$or['quantity'];
+        }
+
         $cardsPayload = [];
+        $skippedMissing = 0;
         foreach ($counts as $code => $qty) {
             if (isset($validCodes[$code])) {
-                $cardsPayload[] = [
-                    'card_number' => $code,
-                    'quantity' => min($qty, $validCodes[$code]),
-                ];
+                $owned = $ownedMap[$code] ?? 0;
+                $allowed = min($qty, $validCodes[$code], $owned);
+                if ($allowed > 0) {
+                    $cardsPayload[] = [
+                        'card_number' => $code,
+                        'quantity' => $allowed,
+                    ];
+                } else {
+                    $skippedMissing++;
+                }
             }
         }
 
         if (empty($cardsPayload)) {
-            return ['ok' => false, 'error' => 'Ninguno de los códigos indicados existe en la base de datos.'];
+            return [
+                'ok' => false,
+                'error' => $skippedMissing > 0
+                    ? 'No posees ninguna de las cartas de esa lista en tu colección. Adquiérelas primero en la Tienda.'
+                    : 'Ninguno de los códigos indicados existe en la base de datos.',
+            ];
         }
 
-        return self::saveDeck($userId, [
+        $res = self::saveDeck($userId, [
             'name' => $name !== '' ? $name : 'Mazo Importado',
             'cards' => $cardsPayload,
         ]);
+        if ($res['ok'] && $skippedMissing > 0) {
+            $res['warnings'][] = "Se omitieron {$skippedMissing} carta(s) que aún no posees en tu colección.";
+        }
+        return $res;
     }
 
     /**
      * Genera un mazo preconstruido equilibrado de 50 Main + 5 Digi-Eggs usando cartas reales de la BD.
      */
-    public static function createStarterDeckForUser(int $userId, string $archetype = 'red_greymon'): array
+    public static function createStarterDeckForUser(int $userId, string $archetype = 'red_greymon', bool $grantCardsToInventory = true): array
     {
         $pdo = Database::getConnection();
         $presets = [
@@ -476,10 +539,26 @@ final class DeckService
             }
         }
 
+        if ($grantCardsToInventory && !empty($cards)) {
+            $invStmt = $pdo->prepare("
+                INSERT INTO user_cards (user_id, card_number, quantity, unlocked_rarity)
+                VALUES (:uid, :cn, :qty, 'C')
+                ON DUPLICATE KEY UPDATE
+                    quantity = GREATEST(quantity, VALUES(quantity))
+            ");
+            foreach ($cards as $c) {
+                $invStmt->execute([
+                    ':uid' => $userId,
+                    ':cn' => $c['card_number'],
+                    ':qty' => (int)$c['quantity'],
+                ]);
+            }
+        }
+
         return self::saveDeck($userId, [
             'name' => $cfg['name'],
             'description' => $cfg['desc'],
             'cards' => $cards,
-        ]);
+        ], !$grantCardsToInventory);
     }
 }

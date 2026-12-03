@@ -8,10 +8,19 @@ use DigiTCG\Core\Security;
 use DigiTCG\Services\MatchmakingService;
 
 Security::startSecureSession();
+$action = (string)($_GET['action'] ?? 'status');
+
+if ($action === 'public_overview') {
+    Security::unlockSession();
+    $ip = Security::getClientIp();
+    if (!Security::checkRateLimit("pub_lobby:$ip", 60, 60)) {
+        Response::error('Demasiadas consultas seguidas. Espera unos segundos.', 429);
+    }
+    Response::json(MatchmakingService::getLobbyDashboard(null));
+}
+
 $uid = Security::requireAuth();
 Security::unlockSession();
-
-$action = (string)($_GET['action'] ?? 'status');
 
 if ($action === 'status') {
     $res = MatchmakingService::pollStatus($uid);

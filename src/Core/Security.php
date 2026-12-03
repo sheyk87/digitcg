@@ -88,6 +88,45 @@ final class Security
         if ($uid === null || $uid <= 0) {
             Response::error('Sesión no iniciada o expirada.', 401);
         }
+
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("SELECT id, account_status, ban_reason, banned_until FROM users WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => $uid]);
+        $acc = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$acc) {
+            Response::error('Cuenta no encontrada o eliminada.', 401, ['code' => 'ACCOUNT_DELETED']);
+        }
+
+        $status = (string)($acc['account_status'] ?? 'active');
+        if ($status === 'banned' && !empty($acc['banned_until']) && strtotime((string)$acc['banned_until']) <= time()) {
+            $pdo->prepare("UPDATE users SET account_status = 'active', ban_reason = NULL, banned_until = NULL WHERE id = :id")
+                ->execute([':id' => $uid]);
+            $status = 'active';
+        }
+
+        if ($status === 'banned') {
+            $untilTxt = !empty($acc['banned_until']) ? ' (hasta ' . $acc['banned_until'] . ')' : ' (permanente)';
+            $reasonTxt = !empty($acc['ban_reason']) ? ' Motivo: ' . $acc['ban_reason'] : '';
+            Response::error("Tu cuenta ha sido baneada{$untilTxt}.{$reasonTxt}", 403, ['code' => 'ACCOUNT_BANNED']);
+        }
+        if ($status === 'locked') {
+            $reasonTxt = !empty($acc['ban_reason']) ? ' Motivo: ' . $acc['ban_reason'] : '';
+            Response::error("Tu cuenta se encuentra bloqueada administrativamente.{$reasonTxt}", 403, ['code' => 'ACCOUNT_LOCKED']);
+        }
+
+        return $uid;
+    }
+
+    public static function requireAdmin(): int
+    {
+        $uid = self::requireAuth();
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("SELECT role FROM users WHERE id = :id LIMIT 1");
+        $stmt->execute([':id' => $uid]);
+        $role = (string)$stmt->fetchColumn();
+        if ($role !== 'admin') {
+            Response::error('Acceso denegado: se requieren privilegios de Administrador.', 403, ['code' => 'FORBIDDEN_ADMIN']);
+        }
         return $uid;
     }
 

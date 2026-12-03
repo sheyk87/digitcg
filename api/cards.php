@@ -8,14 +8,14 @@ use DigiTCG\Core\Security;
 use DigiTCG\Services\CardService;
 
 Security::startSecureSession();
-Security::requireAuth();
+$uid = Security::requireAuth();
 Security::unlockSession();
 
 $action = (string)($_GET['action'] ?? 'search');
 
 switch ($action) {
     case 'search':
-        $res = CardService::search($_GET);
+        $res = CardService::search($_GET, $uid);
         Response::json(array_merge(['ok' => true], $res));
 
     case 'detail':

@@ -21,6 +21,16 @@ final class MatchmakingService
         if ((int)$deck['is_valid'] !== 1 || (int)$deck['main_count'] !== 50 || (int)$deck['egg_count'] > 5) {
             return null;
         }
+        $missStmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM deck_cards dc
+            LEFT JOIN user_cards uc ON uc.user_id = :uid AND uc.card_number = dc.card_number
+            WHERE dc.deck_id = :did AND dc.quantity > COALESCE(uc.quantity, 0)
+        ");
+        $missStmt->execute([':uid' => $userId, ':did' => $deckId]);
+        if ((int)$missStmt->fetchColumn() > 0) {
+            return null;
+        }
         return $deck;
     }
 
@@ -475,10 +485,12 @@ final class MatchmakingService
         }
     }
 
-    public static function getLobbyDashboard(int $viewerUserId): array
+    public static function getLobbyDashboard(?int $viewerUserId = null): array
     {
         $pdo = Database::getConnection();
-        $pdo->prepare("UPDATE users SET last_seen_at = NOW() WHERE id = :id")->execute([':id' => $viewerUserId]);
+        if ($viewerUserId !== null && $viewerUserId > 0) {
+            $pdo->prepare("UPDATE users SET last_seen_at = NOW() WHERE id = :id")->execute([':id' => $viewerUserId]);
+        }
 
         // Reconciliar partidas activas públicas que pudieran haber vencido por inactividad
         $actCheck = $pdo->query("
@@ -496,10 +508,29 @@ final class MatchmakingService
             }
         }
 
-        $onlineCount = max(1, (int)$pdo->query("
+        $rawOnline = (int)$pdo->query("
             SELECT COUNT(*) FROM users
-            WHERE last_seen_at >= DATE_SUB(NOW(), INTERVAL 120 SECOND)
-        ")->fetchColumn());
+            WHERE account_status = 'active'
+              AND last_seen_at >= DATE_SUB(NOW(), INTERVAL 120 SECOND)
+        ")->fetchColumn();
+        $onlineCount = ($viewerUserId !== null && $viewerUserId > 0) ? max(1, $rawOnline) : $rawOnline;
+
+        // Totales históricos de partidas finalizadas en Casual y Ranked
+        $finishedCounts = ['casual' => 0, 'ranked' => 0, 'total' => 0];
+        $fcStmt = $pdo->query("
+            SELECT match_type, COUNT(*) AS cnt
+            FROM matches
+            WHERE status = 'finished'
+              AND match_type IN ('casual', 'ranked')
+            GROUP BY match_type
+        ");
+        foreach ($fcStmt->fetchAll(PDO::FETCH_ASSOC) as $fRow) {
+            $mt = (string)$fRow['match_type'];
+            if (isset($finishedCounts[$mt])) {
+                $finishedCounts[$mt] = (int)$fRow['cnt'];
+            }
+        }
+        $finishedCounts['total'] = $finishedCounts['casual'] + $finishedCounts['ranked'];
 
         // Partidas Casual y Ranked en curso
         $liveStmt = $pdo->query("
@@ -639,6 +670,7 @@ final class MatchmakingService
                 'ranked' => $rankedActive,
                 'total' => $casualActive + $rankedActive,
             ],
+            'finished_counts' => $finishedCounts,
             'active_matches' => $activeMatches,
             'recent_matches' => $recentMatches,
         ];

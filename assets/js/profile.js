@@ -1,4 +1,116 @@
-import { apiGet, apiPost, esc, formatDateTime, formatDuration, openModal, showToast } from './api.js';
+import { apiGet, apiPost, closeModal, esc, formatDateTime, formatDuration, openModal, showToast } from './api.js';
+import { createCardElement, openCardInspector } from './cards-ui.js';
+
+const MEDAL_TIER_COLORS = {
+    bronze: '#d97706',
+    silver: '#cbd5e1',
+    gold: '#facc15',
+    platinum: '#38bdf8',
+    sovereign: '#f43f5e',
+};
+
+function openFavoritePickerModal(currentCodes, onSaved) {
+    const selected = [...currentCodes].slice(0, 3);
+    let page = 1;
+
+    openModal('⭐ Elegir hasta 3 Cartas Favoritas (solo cartas que posees)', (body) => {
+        body.innerHTML = `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+                <input type="text" id="fav-q" placeholder="🔍 Buscar en tu colección..." style="max-width:320px;">
+                <button type="button" id="fav-search-btn" class="btn btn-sm btn-primary">Buscar</button>
+                <span id="fav-sel-lbl" style="font-size:12.5px;font-weight:800;color:var(--accent-gold);"></span>
+            </div>
+            <div id="fav-grid" class="cards-grid compact"></div>
+            <div id="fav-pag" class="pagination-bar"></div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+                <button type="button" id="fav-clear-btn" class="btn">Quitar todas</button>
+                <button type="button" id="fav-save-btn" class="btn btn-primary">💾 Guardar Favoritas</button>
+            </div>
+        `;
+        const grid = body.querySelector('#fav-grid');
+        const pag = body.querySelector('#fav-pag');
+        const lbl = body.querySelector('#fav-sel-lbl');
+        const updateLbl = () => { lbl.textContent = `Seleccionadas: ${selected.length} / 3 ${selected.length ? '(' + selected.join(', ') + ')' : ''}`; };
+
+        async function load(p = 1) {
+            page = p;
+            try {
+                const res = await apiGet('api/shop.php', {
+                    action: 'cards',
+                    ownership: 'owned',
+                    q: body.querySelector('#fav-q').value.trim(),
+                    page,
+                    per_page: 24,
+                    sort: 'owned',
+                    dir: 'DESC',
+                });
+                grid.innerHTML = '';
+                if (!res.cards.length) {
+                    grid.innerHTML = `<div style="grid-column:1/-1;color:var(--text-muted);padding:16px;">No se encontraron cartas en tu colección.</div>`;
+                }
+                res.cards.forEach((c) => {
+                    const wrap = document.createElement('div');
+                    wrap.style.position = 'relative';
+                    const el = createCardElement(c, {
+                        onClick: () => {
+                            const idx = selected.indexOf(c.card_number);
+                            if (idx >= 0) {
+                                selected.splice(idx, 1);
+                            } else if (selected.length >= 3) {
+                                showToast('Solo puedes elegir hasta 3 cartas favoritas.', 'error');
+                                return;
+                            } else {
+                                selected.push(c.card_number);
+                            }
+                            el.style.outline = selected.includes(c.card_number) ? '3px solid var(--accent-gold)' : '';
+                            updateLbl();
+                        },
+                        onContextMenu: () => openCardInspector(c),
+                    });
+                    if (selected.includes(c.card_number)) el.style.outline = '3px solid var(--accent-gold)';
+                    const cap = document.createElement('div');
+                    cap.style.fontSize = '10.5px';
+                    cap.style.textAlign = 'center';
+                    cap.textContent = `${c.card_number} · x${c.owned_qty} · ${c.unlocked_rarity}`;
+                    wrap.append(el, cap);
+                    grid.appendChild(wrap);
+                });
+                pag.innerHTML = '';
+                const { page: cp, total_pages: tp } = res.pagination;
+                const prev = document.createElement('button');
+                prev.type = 'button'; prev.className = 'btn btn-sm'; prev.textContent = '◀'; prev.disabled = cp <= 1;
+                prev.addEventListener('click', () => load(cp - 1));
+                const sp = document.createElement('span'); sp.style.fontSize = '12px'; sp.textContent = `${cp} / ${tp}`;
+                const next = document.createElement('button');
+                next.type = 'button'; next.className = 'btn btn-sm'; next.textContent = '▶'; next.disabled = cp >= tp;
+                next.addEventListener('click', () => load(cp + 1));
+                pag.append(prev, sp, next);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        body.querySelector('#fav-search-btn').addEventListener('click', () => load(1));
+        body.querySelector('#fav-q').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); load(1); } });
+        body.querySelector('#fav-clear-btn').addEventListener('click', () => {
+            selected.length = 0;
+            updateLbl();
+            load(page);
+        });
+        body.querySelector('#fav-save-btn').addEventListener('click', async () => {
+            try {
+                const res = await apiPost('api/auth.php', 'update_profile', { favorite_cards: selected });
+                closeModal();
+                showToast('Cartas favoritas actualizadas.', 'success');
+                if (typeof onSaved === 'function') await onSaved(res.user);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
+        updateLbl();
+        load(1);
+    }, '960px');
+}
 
 function renderStatCardHtml(label, s) {
     return `
@@ -93,6 +205,33 @@ function buildProfileDom(container, profile, onSessionUserUpdated = null) {
         </div>
         ` : ''}
 
+        <div class="panel" style="background:var(--bg-panel-alt);margin-top:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;font-size:15px;">⭐ Cartas Favoritas</h3>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <span class="meta-pill">📚 Colección: ${profile.collection_summary?.unique_cards ?? 0} únicas · ${profile.collection_summary?.total_copies ?? 0} copias</span>
+                    ${profile.is_self ? `<button type="button" id="prof-fav-edit-btn" class="btn btn-sm btn-primary">⭐ Elegir Favoritas</button>` : ''}
+                </div>
+            </div>
+            <div class="fav-cards-showcase" id="prof-fav-showcase"></div>
+        </div>
+
+        <div class="panel" style="background:var(--bg-panel-alt);margin-top:16px;">
+            <h3 style="margin:0 0 10px;font-size:15px;">🏅 Logros y Medallas (${profile.collection_summary?.earned_medals ?? 0} / ${profile.collection_summary?.total_medals ?? 0})</h3>
+            <div class="medals-grid">
+                ${(profile.achievements || []).map((a) => `
+                    <div class="medal-card ${a.unlocked ? '' : 'locked'}" data-tier="${esc(a.medal_tier)}" title="${esc(a.description)}">
+                        <div class="medal-emblem">${esc(a.icon || '🏅')}</div>
+                        <div style="min-width:0;">
+                            <strong style="font-size:13px;">${esc(a.name)}</strong>
+                            <div style="font-size:11px;color:${MEDAL_TIER_COLORS[a.medal_tier] || '#cbd5e1'};font-weight:800;text-transform:uppercase;">${esc(a.medal_tier)}</div>
+                            <div style="font-size:11px;color:var(--text-muted);">${a.unlocked ? '✅ ' + formatDateTime(a.unlocked_at) : '🔒 Bloqueado'}</div>
+                        </div>
+                    </div>
+                `).join('') || '<div style="color:var(--text-muted);">Sin logros registrados.</div>'}
+            </div>
+        </div>
+
         <h3 style="margin:18px 0 6px;font-size:16px;">📊 Estadísticas Competitivas (Solo Casuales y Ranked)</h3>
         <div class="stats-cards-row">
             ${renderStatCardHtml('Global (Casual + Ranked)', profile.stats.global)}
@@ -139,6 +278,31 @@ function buildProfileDom(container, profile, onSessionUserUpdated = null) {
             </table>
         </div>
     `;
+
+    // Vitrina de 3 cartas favoritas con la rareza desbloqueada del dueño
+    const favBox = container.querySelector('#prof-fav-showcase');
+    if (favBox) {
+        const favs = profile.favorite_cards || [];
+        for (let i = 0; i < 3; i++) {
+            const c = favs[i];
+            if (c) {
+                favBox.appendChild(createCardElement(c, { onClick: () => openCardInspector(c) }));
+            } else {
+                const empty = document.createElement('div');
+                empty.className = 'fav-card-slot';
+                empty.textContent = profile.is_self ? 'Espacio libre — elige una carta que poseas' : 'Sin carta favorita';
+                favBox.appendChild(empty);
+            }
+        }
+    }
+    container.querySelector('#prof-fav-edit-btn')?.addEventListener('click', () => {
+        const codes = (profile.favorite_cards || []).map((c) => c.card_number);
+        openFavoritePickerModal(codes, async (u) => {
+            if (u && typeof onSessionUserUpdated === 'function') onSessionUserUpdated(u);
+            const fresh = await apiGet('api/profile.php', { action: 'view' });
+            buildProfileDom(container, fresh.profile, onSessionUserUpdated);
+        });
+    });
 
     // Enlaces clicables al perfil de cualquier rival del historial
     container.querySelectorAll('[data-rival-id]').forEach((btn) => {

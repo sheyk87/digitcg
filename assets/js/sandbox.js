@@ -1322,6 +1322,28 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
             mmrHtml = `<div class="result-mmr-banner"><span style="color:var(--accent-cyan);font-weight:800;">🛡️ Tus estadísticas de victorias y derrotas no sufrieron cambios.</span></div>`;
         }
 
+        // Recompensas de economía obtenidas en esta partida
+        const rw = res.rewards || {};
+        const rwParts = [];
+        if (Number(rw.coins_earned) > 0) {
+            rwParts.push(`<span class="meta-pill" style="color:#fde047;">+${Number(rw.coins_earned)} 🪙 Monedas</span>`);
+        }
+        if (rw.division_up && Array.isArray(rw.division_up.promoted_to) && rw.division_up.promoted_to.length) {
+            const du = rw.division_up;
+            rwParts.push(`<span class="meta-pill" style="color:var(--accent-gold);">⬆️ Ascenso a ${esc(du.promoted_to.join(', '))}: +${du.coins}🪙 +${du.shards}💎 +${du.packs}📦</span>`);
+        }
+        if (rw.tier_demoted || res.tier_demoted) {
+            rwParts.push(`<span class="meta-pill" style="color:#f87171;">⬇️ Descendiste de División (${esc(res.me_tier_before?.name || '')} → ${esc(res.me_tier_after?.name || '')})</span>`);
+        }
+        (rw.new_achievements || []).forEach((a) => {
+            rwParts.push(`<span class="meta-pill" style="color:#f9a8d4;">🏅 ${esc(a.icon || '')} ${esc(a.name)} (+${a.reward_coins}🪙 +${a.reward_shards}💎)</span>`);
+        });
+        const rewardsHtml = rwParts.length
+            ? `<div class="result-mmr-banner" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;"><strong style="width:100%;font-size:12.5px;color:var(--text-muted);">🎁 Recompensas obtenidas</strong>${rwParts.join('')}</div>`
+            : (snapshot.match_type === 'private'
+                ? `<div class="result-mmr-banner" style="font-size:12px;color:var(--text-muted);">Las Salas Privadas no otorgan Monedas ni recompensas.</div>`
+                : '');
+
         const sum = res.summary || null;
         const meS = sum?.me || {};
         const rvS = sum?.rival || {};
@@ -1388,6 +1410,7 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                 <p class="result-subtitle" style="margin:6px 0 14px;">${esc(getResultReasonText(res, rivalName))}</p>
 
                 ${mmrHtml}
+                ${rewardsHtml}
 
                 <div class="result-stats-grid" style="margin-bottom:10px;">
                     <div class="result-stat-box">

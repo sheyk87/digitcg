@@ -1,5 +1,6 @@
 /* ==========================================================================
-   SISTEMA UNIVERSAL DE CARTAS Y SHADERS HOLOGRÁFICOS POR RAREZA (GPU 60FPS)
+   SISTEMA UNIVERSAL DE CARTAS Y 6 SHADERS DIFERENCIADOS POR RAREZA (GPU 60FPS)
+   Cada rareza (C, U, R, SR, SEC, SP) posee un acabado óptico único y distinto.
    Respeta el interruptor global: body.rarity-enabled vs body:not(.rarity-enabled)
    ========================================================================== */
 
@@ -16,7 +17,7 @@
     user-select: none;
     cursor: pointer;
     transform-style: preserve-3d;
-    transition: transform 0.14s ease-out, box-shadow 0.18s ease-out;
+    transition: transform 0.14s ease-out, box-shadow 0.18s ease-out, filter 0.18s ease-out;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -29,6 +30,16 @@
     display: block;
     border-radius: 7px;
     pointer-events: none;
+}
+
+/* Cartas no poseídas en el Editor de Decks (en escala de grises) */
+.tcg-card.card-unowned-gray img.card-art,
+.tcg-card.card-unowned-gray .card-fallback-frame {
+    filter: grayscale(1) contrast(0.92) brightness(0.64);
+}
+.tcg-card.card-unowned-gray .foil-layer,
+.tcg-card.card-unowned-gray .glare-layer {
+    display: none !important;
 }
 
 /* Dorso oficial de cartas Digimon TCG y Digi-Eggs */
@@ -107,13 +118,13 @@
     top: 5px;
     right: 5px;
     z-index: 5;
-    padding: 1px 5px;
+    padding: 1px 6px;
     border-radius: 4px;
     font-size: 9.5px;
     font-weight: 900;
     letter-spacing: 0.4px;
-    background: rgba(6, 11, 22, 0.82);
-    color: #e2e8f0;
+    background: rgba(6, 11, 22, 0.86);
+    color: #cbd5e1;
     border: 1px solid rgba(255, 255, 255, 0.22);
     pointer-events: none;
 }
@@ -134,160 +145,300 @@ body.rarity-enabled .tcg-card:hover {
     z-index: 15;
 }
 
-/* 1. Common (C): Borde limpio mate */
+/* ==========================================================================
+   1. COMMON (C) — Acabado Mate Estándar (Sin Foil ni Holograma)
+   ========================================================================== */
+body.rarity-enabled .tcg-card[data-rarity="C"] {
+    border-color: rgba(148, 163, 184, 0.28);
+}
+body.rarity-enabled .tcg-card[data-rarity="C"] .foil-layer,
+body.rarity-enabled .tcg-card[data-rarity="C"] .glare-layer {
+    opacity: 0 !important;
+    background: none !important;
+}
 body.rarity-enabled .tcg-card[data-rarity="C"]:hover {
-    border-color: rgba(226, 232, 240, 0.45);
+    border-color: rgba(226, 232, 240, 0.48);
 }
 
-/* 2. Uncommon (U): Destello esmeralda/acero sutil */
+/* ==========================================================================
+   2. UNCOMMON (U) — Barrido Láser Esmeralda Horizontal (Scanline Cyber)
+   ========================================================================== */
 body.rarity-enabled .tcg-card[data-rarity="U"] {
-    border-color: rgba(52, 211, 153, 0.35);
+    border: 1.5px solid rgba(16, 185, 129, 0.65);
+    box-shadow: 0 0 12px rgba(16, 185, 129, 0.2), 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+body.rarity-enabled .tcg-card[data-rarity="U"] .rarity-tag {
+    background: linear-gradient(135deg, #065f46, #10b981);
+    color: #ecfdf5;
+    border-color: #6ee7b7;
+}
+body.rarity-enabled .tcg-card[data-rarity="U"] .foil-layer {
+    background:
+        repeating-linear-gradient(
+            0deg,
+            rgba(16, 185, 129, 0.12) 0px,
+            rgba(16, 185, 129, 0.12) 1px,
+            transparent 1px,
+            transparent 4px
+        ),
+        linear-gradient(
+            180deg,
+            transparent 15%,
+            rgba(52, 211, 153, 0.42) 48%,
+            rgba(167, 243, 208, 0.55) 50%,
+            rgba(52, 211, 153, 0.42) 52%,
+            transparent 85%
+        );
+    background-size: 100% 100%, 100% 230%;
+    background-position: 0 0, 0 var(--my);
+    mix-blend-mode: screen;
+    opacity: 0.35;
+    animation: uncommonScan 3.6s ease-in-out infinite alternate;
 }
 body.rarity-enabled .tcg-card[data-rarity="U"] .glare-layer {
-    background: radial-gradient(circle at var(--mx) var(--my), rgba(167, 243, 208, 0.28), transparent 58%);
+    background: radial-gradient(circle at var(--mx) var(--my), rgba(110, 231, 183, 0.32), transparent 55%);
+    opacity: 0.25;
+}
+body.rarity-enabled .tcg-card[data-rarity="U"]:hover .foil-layer {
+    opacity: 0.78;
 }
 body.rarity-enabled .tcg-card[data-rarity="U"]:hover .glare-layer {
-    opacity: 1;
+    opacity: 0.85;
 }
 
-/* 3. Rare (R): Barrido Foil Plateado Cromado */
-body.rarity-enabled .tcg-card[data-rarity="R"] {
-    border-color: rgba(191, 219, 254, 0.55);
+@keyframes uncommonScan {
+    0% { background-position: 0 0, 0 15%; }
+    100% { background-position: 0 0, 0 85%; }
+}
+
+/* ==========================================================================
+   3. RARE (R) — Foil Plateado Cromado Cepillado Diagonal (Silver Mirror)
+   ========================================================================== */
+body.rarity-enabled .tcg-card[data-rarity="R"],
+body.rarity-enabled .tcg-card[data-rarity="P"] {
+    border: 1.5px solid rgba(191, 219, 254, 0.82);
+    box-shadow: 0 0 14px rgba(147, 197, 253, 0.26), 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 body.rarity-enabled .tcg-card[data-rarity="R"] .rarity-tag {
-    color: #bfdbfe;
-    border-color: #60a5fa;
+    background: linear-gradient(135deg, #1e3a8a, #60a5fa);
+    color: #eff6ff;
+    border-color: #dbeafe;
 }
-body.rarity-enabled .tcg-card[data-rarity="R"] .foil-layer {
-    background: linear-gradient(
-        115deg,
-        transparent 22%,
-        rgba(255, 255, 255, 0.34) 46%,
-        rgba(147, 197, 253, 0.38) 52%,
-        transparent 76%
-    );
-    background-size: 220% 220%;
-    background-position: var(--mx) var(--my);
+body.rarity-enabled .tcg-card[data-rarity="P"] .rarity-tag {
+    background: linear-gradient(135deg, #0f766e, #14b8a6);
+    color: #f0fdfa;
+    border-color: #99f6e4;
+}
+body.rarity-enabled .tcg-card[data-rarity="R"] .foil-layer,
+body.rarity-enabled .tcg-card[data-rarity="P"] .foil-layer {
+    background:
+        linear-gradient(
+            112deg,
+            transparent 18%,
+            rgba(226, 232, 240, 0.16) 36%,
+            rgba(255, 255, 255, 0.72) 48%,
+            rgba(147, 197, 253, 0.58) 52%,
+            rgba(226, 232, 240, 0.16) 64%,
+            transparent 82%
+        ),
+        repeating-linear-gradient(
+            112deg,
+            rgba(255, 255, 255, 0.08) 0px,
+            rgba(255, 255, 255, 0.08) 1px,
+            transparent 1px,
+            transparent 3px
+        );
+    background-size: 240% 240%, 100% 100%;
+    background-position: var(--mx) var(--my), 0 0;
     mix-blend-mode: screen;
-    opacity: 0.22;
+    opacity: 0.42;
 }
-body.rarity-enabled .tcg-card[data-rarity="R"]:hover .foil-layer {
-    opacity: 0.72;
+body.rarity-enabled .tcg-card[data-rarity="R"]:hover .foil-layer,
+body.rarity-enabled .tcg-card[data-rarity="P"]:hover .foil-layer {
+    opacity: 0.88;
 }
 
-/* 4. Super Rare (SR): Foil Holográfico Arcoíris Prismático */
+/* ==========================================================================
+   4. SUPER RARE (SR) — Holograma Arcoíris Prismático con Trama Diamante
+   ========================================================================== */
 body.rarity-enabled .tcg-card[data-rarity="SR"] {
-    border-color: rgba(56, 189, 248, 0.72);
-    box-shadow: 0 4px 15px rgba(14, 165, 233, 0.22);
+    border: 1.5px solid rgba(56, 189, 248, 0.88);
+    box-shadow: 0 0 18px rgba(139, 92, 246, 0.35), 0 4px 15px rgba(14, 165, 233, 0.25);
 }
 body.rarity-enabled .tcg-card[data-rarity="SR"] .rarity-tag {
-    background: linear-gradient(135deg, #0284c7, #7c3aed);
+    background: linear-gradient(135deg, #0284c7, #9333ea, #ec4899);
     color: #fff;
-    border-color: #bae6fd;
+    border-color: #e0f2fe;
 }
 body.rarity-enabled .tcg-card[data-rarity="SR"] .foil-layer {
     background:
         linear-gradient(
-            125deg,
-            rgba(255, 0, 128, 0.32) 10%,
-            rgba(255, 204, 0, 0.32) 28%,
-            rgba(0, 255, 180, 0.34) 48%,
-            rgba(0, 170, 255, 0.36) 68%,
-            rgba(180, 70, 255, 0.34) 88%
+            128deg,
+            rgba(255, 0, 128, 0.45) 6%,
+            rgba(255, 154, 0, 0.42) 22%,
+            rgba(250, 240, 0, 0.40) 38%,
+            rgba(0, 255, 170, 0.44) 54%,
+            rgba(0, 174, 255, 0.46) 72%,
+            rgba(175, 64, 255, 0.46) 90%
+        ),
+        repeating-linear-gradient(
+            45deg,
+            rgba(255, 255, 255, 0.09) 0px,
+            rgba(255, 255, 255, 0.09) 2px,
+            transparent 2px,
+            transparent 6px
         ),
         repeating-linear-gradient(
             -45deg,
-            rgba(255, 255, 255, 0.06) 0px,
-            rgba(255, 255, 255, 0.06) 2px,
+            rgba(255, 255, 255, 0.09) 0px,
+            rgba(255, 255, 255, 0.09) 2px,
             transparent 2px,
-            transparent 5px
+            transparent 6px
         );
-    background-size: 240% 240%, 100% 100%;
-    background-position: var(--mx) var(--my), 0 0;
+    background-size: 260% 260%, 100% 100%, 100% 100%;
+    background-position: var(--mx) var(--my), 0 0, 0 0;
     mix-blend-mode: color-dodge;
-    opacity: 0.34;
+    opacity: 0.48;
 }
 body.rarity-enabled .tcg-card[data-rarity="SR"] .glare-layer {
-    background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.36), transparent 55%);
+    background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.42), transparent 52%);
+    opacity: 0.3;
 }
 body.rarity-enabled .tcg-card[data-rarity="SR"]:hover .foil-layer {
-    opacity: 0.82;
+    opacity: 0.9;
 }
 body.rarity-enabled .tcg-card[data-rarity="SR"]:hover .glare-layer {
-    opacity: 0.85;
+    opacity: 0.88;
 }
 
-/* 5. Secret Rare (SEC): Foil Dorado Texturizado Cósmico + Aura Áurea */
+/* ==========================================================================
+   5. SECRET RARE (SEC) — Relieve de Oro Líquido Imperial + Destellos Estelares
+   ========================================================================== */
 body.rarity-enabled .tcg-card[data-rarity="SEC"] {
-    border: 1.5px solid rgba(250, 204, 21, 0.9);
-    box-shadow: 0 0 18px rgba(250, 204, 21, 0.36), 0 4px 14px rgba(0, 0, 0, 0.5);
+    border: 2px solid rgba(250, 204, 21, 0.96);
+    box-shadow: 0 0 22px rgba(250, 204, 21, 0.48), inset 0 0 10px rgba(250, 204, 21, 0.35), 0 4px 14px rgba(0, 0, 0, 0.5);
 }
 body.rarity-enabled .tcg-card[data-rarity="SEC"] .rarity-tag {
-    background: linear-gradient(135deg, #ca8a04, #facc15);
+    background: linear-gradient(135deg, #a16207, #facc15, #fef08a);
     color: #1c1917;
-    border-color: #fef08a;
+    border-color: #fffbeb;
+    box-shadow: 0 0 8px rgba(250, 204, 21, 0.8);
 }
 body.rarity-enabled .tcg-card[data-rarity="SEC"] .foil-layer {
     background:
-        radial-gradient(circle at var(--mx) var(--my), rgba(254, 240, 138, 0.55), transparent 50%),
+        radial-gradient(circle at 22% 28%, rgba(255, 255, 255, 0.88) 0px, transparent 3px),
+        radial-gradient(circle at 76% 18%, rgba(254, 240, 138, 0.92) 0px, transparent 3.5px),
+        radial-gradient(circle at 64% 72%, rgba(255, 255, 255, 0.85) 0px, transparent 3px),
+        radial-gradient(circle at 30% 80%, rgba(253, 224, 71, 0.9) 0px, transparent 3.5px),
+        radial-gradient(circle at 82% 52%, rgba(255, 255, 255, 0.8) 0px, transparent 2.5px),
         linear-gradient(
             135deg,
-            rgba(250, 204, 21, 0.38) 0%,
-            rgba(244, 63, 94, 0.32) 33%,
-            rgba(56, 189, 248, 0.36) 66%,
-            rgba(250, 204, 21, 0.44) 100%
-        ),
-        repeating-linear-gradient(
-            60deg,
-            rgba(255, 235, 140, 0.1) 0px,
-            rgba(255, 235, 140, 0.1) 1px,
-            transparent 1px,
-            transparent 4px
+            rgba(250, 204, 21, 0.52) 0%,
+            rgba(254, 240, 138, 0.65) 28%,
+            rgba(217, 119, 6, 0.42) 54%,
+            rgba(253, 224, 71, 0.68) 78%,
+            rgba(234, 179, 8, 0.50) 100%
         );
-    background-size: 160% 160%, 250% 250%, 100% 100%;
-    background-position: var(--mx) var(--my), var(--mx) var(--my), 0 0;
+    background-size: 120% 120%, 130% 130%, 115% 115%, 125% 125%, 110% 110%, 240% 240%;
+    background-position: var(--mx) var(--my), var(--my) var(--mx), var(--mx) var(--my), var(--my) var(--mx), center, var(--mx) var(--my);
     mix-blend-mode: color-dodge;
-    opacity: 0.46;
-    animation: secPulse 4.5s ease-in-out infinite alternate;
+    opacity: 0.56;
+    animation: secPulse 3.2s ease-in-out infinite alternate;
+}
+body.rarity-enabled .tcg-card[data-rarity="SEC"] .glare-layer {
+    background: radial-gradient(circle at var(--mx) var(--my), rgba(254, 249, 195, 0.5), transparent 48%);
+    opacity: 0.35;
 }
 body.rarity-enabled .tcg-card[data-rarity="SEC"]:hover {
-    box-shadow: 0 0 28px rgba(250, 204, 21, 0.65), 0 10px 24px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 0 32px rgba(250, 204, 21, 0.78), 0 10px 24px rgba(0, 0, 0, 0.6);
 }
 body.rarity-enabled .tcg-card[data-rarity="SEC"]:hover .foil-layer {
-    opacity: 0.92;
+    opacity: 0.94;
 }
 
 @keyframes secPulse {
-    0% { filter: hue-rotate(0deg) brightness(1); }
-    100% { filter: hue-rotate(18deg) brightness(1.12); }
+    0% { filter: brightness(0.98) contrast(1.02); }
+    100% { filter: brightness(1.18) contrast(1.08); }
 }
 
-/* 6. Promo / Special (P / SP): Destello Digital Cian */
-body.rarity-enabled .tcg-card[data-rarity="P"],
+/* ==========================================================================
+   6. SPECIAL / GHOST RARE (SP) — Matriz Cyber-Neón Cósmica (Cian / Magenta)
+   ========================================================================== */
 body.rarity-enabled .tcg-card[data-rarity="SP"] {
-    border-color: rgba(34, 211, 238, 0.68);
+    border: 2px solid #f472b6;
+    box-shadow: 0 0 22px rgba(236, 72, 153, 0.52), 0 0 34px rgba(0, 212, 255, 0.38), inset 0 0 12px rgba(0, 212, 255, 0.4);
+    animation: spBorderShift 3.8s linear infinite alternate;
 }
-body.rarity-enabled .tcg-card[data-rarity="P"] .rarity-tag,
 body.rarity-enabled .tcg-card[data-rarity="SP"] .rarity-tag {
-    background: #0891b2;
-    color: #ecfeff;
+    background: linear-gradient(135deg, #ec4899, #8b5cf6, #06b6d4);
+    color: #ffffff;
+    border-color: #f5d0fe;
+    box-shadow: 0 0 10px rgba(236, 72, 153, 0.85);
 }
-body.rarity-enabled .tcg-card[data-rarity="P"] .foil-layer,
 body.rarity-enabled .tcg-card[data-rarity="SP"] .foil-layer {
-    background: linear-gradient(125deg, transparent 20%, rgba(34, 211, 238, 0.42) 50%, rgba(168, 85, 247, 0.36) 62%, transparent 82%);
-    background-size: 220% 220%;
-    background-position: var(--mx) var(--my);
-    mix-blend-mode: screen;
-    opacity: 0.3;
+    background:
+        conic-gradient(
+            from 45deg at var(--mx) var(--my),
+            rgba(0, 245, 255, 0.55),
+            rgba(236, 72, 153, 0.58),
+            rgba(139, 92, 246, 0.55),
+            rgba(16, 185, 129, 0.48),
+            rgba(244, 63, 94, 0.55),
+            rgba(0, 245, 255, 0.55)
+        ),
+        repeating-linear-gradient(
+            60deg,
+            rgba(0, 245, 255, 0.16) 0px,
+            rgba(0, 245, 255, 0.16) 1.5px,
+            transparent 1.5px,
+            transparent 9px
+        ),
+        repeating-linear-gradient(
+            -60deg,
+            rgba(236, 72, 153, 0.16) 0px,
+            rgba(236, 72, 153, 0.16) 1.5px,
+            transparent 1.5px,
+            transparent 9px
+        );
+    mix-blend-mode: color-dodge;
+    opacity: 0.62;
+    animation: spCyberMatrix 4s ease-in-out infinite alternate;
 }
-body.rarity-enabled .tcg-card[data-rarity="P"]:hover .foil-layer,
+body.rarity-enabled .tcg-card[data-rarity="SP"] .glare-layer {
+    background: radial-gradient(circle at var(--mx) var(--my), rgba(245, 208, 254, 0.55), rgba(0, 212, 255, 0.25) 35%, transparent 62%);
+    opacity: 0.48;
+}
 body.rarity-enabled .tcg-card[data-rarity="SP"]:hover .foil-layer {
-    opacity: 0.78;
+    opacity: 0.96;
+}
+body.rarity-enabled .tcg-card[data-rarity="SP"]:hover .glare-layer {
+    opacity: 0.92;
+}
+
+@keyframes spBorderShift {
+    0% { border-color: #f472b6; box-shadow: 0 0 22px rgba(236, 72, 153, 0.55), 0 0 32px rgba(0, 212, 255, 0.35); }
+    100% { border-color: #22d3ee; box-shadow: 0 0 24px rgba(34, 211, 238, 0.65), 0 0 34px rgba(168, 85, 247, 0.45); }
+}
+
+@keyframes spCyberMatrix {
+    0% { filter: hue-rotate(0deg) brightness(1.04); }
+    100% { filter: hue-rotate(38deg) brightness(1.22); }
+}
+
+/* Modo auto-demostración en el Visor de Rarezas de Configuración */
+body.rarity-enabled .tcg-card.rarity-demo-motion {
+    animation: demoCardFloat 4.2s ease-in-out infinite;
+}
+@keyframes demoCardFloat {
+    0%   { transform: perspective(720px) rotateX(4deg) rotateY(-8deg); --mx: 24%; --my: 28%; }
+    50%  { transform: perspective(720px) rotateX(-5deg) rotateY(9deg); --mx: 76%; --my: 72%; }
+    100% { transform: perspective(720px) rotateX(4deg) rotateY(-8deg); --mx: 24%; --my: 28%; }
 }
 
 /* Desactivación total e instantánea cuando el usuario apaga efectos de rareza en Opciones */
 body:not(.rarity-enabled) .tcg-card {
     transform: none !important;
+    animation: none !important;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4) !important;
 }
 body:not(.rarity-enabled) .tcg-card .foil-layer,

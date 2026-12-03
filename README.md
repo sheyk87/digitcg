@@ -6,7 +6,7 @@
 ![Security](https://img.shields.io/badge/Seguridad-OWASP%20Top%2010-10B981)
 ![Dependencies](https://img.shields.io/badge/Dependencias%20Externas-0-00D4FF)
 
-**DigiTCG Online** es una plataforma web multijugador completa para jugar **Digimon Card Game** 100% en el navegador. Combina un motor **Full Sandbox Autoritativo** con estricta **Niebla de Guerra (Fog-of-War)**, emparejamiento competitivo **Ranked (MMR/Elo)**, colas **Casuales**, **Salas Privadas por código**, constructor de mazos reglamentario, enciclopedia completa (+5.200 cartas y Tokens oficiales) y visor integrado de reglamentos en PDF.
+**DigiTCG Online** es una plataforma web multijugador completa para jugar **Digimon Card Game** 100% en el navegador. Combina un motor **Full Sandbox Autoritativo** con estricta **Niebla de Guerra (Fog-of-War)**, economía progresiva con **Tienda de Sobres (% por rareza y foil)**, mercado de cartas individuales, **desarme y mejora global de rarezas (6 shaders distintos)**, **misiones, logros y medallas**, emparejamiento competitivo **Ranked (MMR/Elo)**, **Salas Privadas por código**, enciclopedia completa (+5.200 cartas y Tokens oficiales), visor integrado de reglamentos en PDF y **Panel de Administración 360° con KPIs interactivos**.
 
 Está diseñado y optimizado nativamente para **PHP 8.5.13** con **cero dependencias externas** (`Pdo\Mysql` nativo, `Random\Randomizer` criptográfico en C, atributos `#[\NoDiscard]` y `#[\SensitiveParameter]`, operador pipe `|>`, Vanilla JS ES6 y CSS3 con aceleración GPU), por lo que puede alojarse fácilmente tanto en **hosting compartido con selector MultiPHP 8.5 (cPanel / Plesk / Hostinger / DirectAdmin)** como en un **VPS propio**, sin requerir demonios de Node.js ni servidores WebSocket externos.
 
@@ -34,15 +34,14 @@ Está diseñado y optimizado nativamente para **PHP 8.5.13** con **cero dependen
 - **En la Biblioteca (Enciclopedia):** Pueden buscarse por nombre, número, color, efecto o con el filtro rápido de Tokens (quedando excluidos automáticamente del armado de mazos para cumplir las reglas oficiales).
 - **En Partida (`✨ Tokens`):** Buscador visual instantáneo para invocar de 1 a 5 copias en **tu propio Battle Area** o en el **Battle Area del rival** (ideal para efectos como *Fujitsumon* o *Petrification*), entrando activos o suspendidos. Al salir del campo se eliminan automáticamente del juego y no permiten digievolucionar encima.
 
-### 🌐 3. Modos de Juego y Actividad en Vivo en Pantalla Principal
+### 🌐 3. Modos de Juego y Actividad en Vivo (Login Público y Lobby)
 - **3 Modos Online:**
-  - **⚔️ Partida Casual:** Emparejamiento abierto sin arriesgar MMR; suma para estadísticas generales y permite rehabilitar el historial de conducta.
-  - **🏆 Partida Ranked:** Emparejamiento competitivo progresivo por cercanía de MMR (`±150` inicial, ampliándose cada 10s).
+  - **⚔️ Partida Casual:** Emparejamiento abierto sin arriesgar MMR; otorga `+50 🪙` por victoria (`+15 🪙` por participación limpia) y permite rehabilitar el historial de conducta.
+  - **🏆 Partida Ranked:** Emparejamiento competitivo progresivo por cercanía de MMR (`±150` inicial, ampliándose cada 10s); otorga `+100 🪙` por victoria y ascensos/descensos dinámicos de división.
   - **🔑 Sala Privada por Código:** Creación e ingreso mediante código único de 6 caracteres para jugar con amigos o torneos (no altera el MMR ni los porcentajes competitivos).
-- **Panel de Actividad en Vivo en el Lobby:**
-  - Indicadores en tiempo real de **Jugadores Online**, **Partidas Casuales en Curso** y **Partidas Ranked en Curso**.
-  - Lista en vivo de partidas activas (mostrando jugadores, turno, tiempo transcurrido y, en Ranked, el **MMR coloreado según su división**).
-  - Historial público de las **últimas 10 partidas finalizadas** (Casual y Ranked) con estado de cada jugador (*Victoria, Derrota, Abandono, Empate o Sin Penalización*), duración y variación de `±MMR` con el color oficial de su división.
+- **Monitor en Vivo tanto en Pantalla de Login como en Lobby:**
+  - En la **pantalla de Login (sin iniciar sesión)** se visualizan en tiempo real los **Jugadores Online**, **Partidas Casual y Ranked en curso y finalizadas**, la lista de duelos activos y las **últimas 10 partidas finalizadas** con estado y MMR coloreado por división, manteniendo los nombres de los jugadores **no cliqueables** por privacidad hasta iniciar sesión.
+  - Una vez autenticada la sesión en el **Lobby**, cualquier jugador de las listas en vivo o del historial es cliqueable para inspeccionar su perfil público.
 
 ### 🛡️ 4. Reconexión (2 Minutos), Anti-Abandonos y Partida Única
 - **Una única partida activa por jugador:** El servidor bloquea iniciar nuevas partidas desde otras pestañas o navegadores mientras exista una partida en curso, ofreciendo volver a ella, rendirse o abandonarla.
@@ -63,11 +62,25 @@ Está diseñado y optimizado nativamente para **PHP 8.5.13** con **cero dependen
   - `In-Training` (`< 950`) · `Rookie` (`950–1049`) · `Champion` (`1050–1149`) · `Ultimate` (`1150–1249`) · `Mega` (`1250–1399`) · `Ultra / Soberano` (`1400+`), además de títulos equipables desbloqueables por victorias y MMR máximo.
 - **Carteles de Victoria / Derrota y Resumen Completo:** Al concluir cualquier duelo se despliega el cartel animado del resultado junto con la duración exacta, turnos jugados, progresión de MMR y división de ambos jugadores, y una **tabla comparativa Tú vs Rival** con jugadas totales, cartas/tokens desplegados, digievoluciones, ataques, bloqueos, seguridades reveladas, cartas robadas y estado final de zonas.
 
-### 🗂️ 6. Editor de Decks, Enciclopedia, Perfiles y Reglas PDF
-- **Constructor de Mazos:** Validación oficial estricta (`50 cartas Main` + `0 a 5 Digi-Eggs`, máximo `4 copias` por código o hasta `50 copias` en cartas con regla especial como *Mother D-Reaper, ADR-02 Searcher, Eosmon BT6-085, Vemmon BT11-065*), generador de 4 Mazos Starter legales en 1 clic, importación/exportación de listas, curva de niveles y **Simulador de Mano Inicial + 5 Seguridades**.
-- **Reglas Oficiales en PDF en todo momento:** Visor integrado (y apertura en pestaña nueva / descarga) accesible desde la pantalla de login, barra superior, Lobby, Ayuda y **dentro de la partida** para consultar el *Manual Oficial*, *Reglas Generales (Comprehensive Rules)* y *Reglas de Torneo*.
-- **Academia y Ayuda TCG:** Guía interactiva integrada con reglas básicas, fases, combate, buscador de *Keywords*, explicación detallada del cálculo de MMR y normativa Ranked.
-- **Perfiles y Clasificación (Leaderboard):** Biografía, carta avatar, títulos desbloqueables, barras de rendimiento (% G/E/P en Global, Ranked y Casual) e historial clicable para inspeccionar el perfil de cualquier rival.
+### 🗂️ 6. Colección Progresiva, Tienda de Sobres, Rarezas, Misiones y Administración
+- **3 Consumibles y Colección Inicial:**
+  - **🪙 Monedas (`coins`):** Ganadas en duelos Casual/Ranked, misiones, logros y ascensos de división; sirven para comprar sobres o cartas específicas.
+  - **💎 Puntos de Desarme (`dismantle_points`):** Obtenidos al desarmar copias excedentes (`5.ª` copia en adelante), misiones y ascensos; permiten mejorar globalmente la rareza visual de las cartas.
+  - **📦 Sobres Gratis (`free_packs`):** Otorgados al subir por primera vez a nuevas divisiones Ranked y por hitos/logros; canjeables por sobres de 12 cartas del Set elegido.
+  - Al registrar una cuenta se crea automáticamente su **Mazo de Inicio** y se acreditan únicamente esas cartas en rareza `C` (mate sin foil).
+- **🏪 Tienda Digital, Apertura de Sobres (% por Rareza) y Compra Individual:**
+  - **Sobres por Expansión (`250 🪙` o `1 📦` · 12 cartas):** Cada carta se sortea mediante `CSPRNG` ponderado tanto por **rareza de catálogo** (`C` 62%, `U` 23%, `R` 11%, `SR` 3.4%, `SEC` 0.6%) como por probabilidad independiente de **acabado Foil directo** (`C` 86.50%, `U` 9.00%, `R` 3.20%, `SR` 1.00%, `SEC` 0.25%, `SP` 0.05%). Muestra el progreso de cartas únicas por cada Set (ej. `50 / 120`, contando copias repetidas como `1`).
+  - **Mercado de Cartas Específicas (Singles):** Filtrado multicriterio completo con precio escalado según la rareza base de la carta (`C: 90 🪙` hasta `SEC: 1800 🪙`) más recargo opcional si se elige comprar directamente con acabado Foil superior (`U` a `SP`).
+  - **Protección de Playsets (`>= 5` copias) y Mejora Global:** Está prohibido vender o desarmar cartas con `4` o menos copias; solo el excedente desde la `5.ª` copia puede venderse o desarmarse. Mejorar la rareza de una carta (`C → U → R → SR → SEC → SP`) mejora **todas las copias** que posea el jugador.
+- **✨ 6 Efectos de Rareza Únicos y Visor Interactivo en Configuración:**
+  - Cada grado visual tiene su propio shader óptico diferente (`C` mate sin foil, `U` barrido láser esmeralda, `R` cromo plateado diagonal, `SR` holograma arcoíris con trama diamante, `SEC` oro líquido imperial con destellos estelares y `SP` matriz cyber-neón cian/magenta), con un **Visor Interactivo 3D** integrado en `⚙️ Configuración`.
+- **🗂️ Editor de Decks vs 📖 Enciclopedia vs 👤 Perfil:**
+  - **Editor de Decks:** Indica cuántas copias posee el jugador en cada carta (`Posees: xN`), muestra en **escala de grises** las cartas faltantes (`x0`) con botón directo **`🛒 Comprar`** y valida en servidor que el mazo solo utilice copias poseídas.
+  - **Enciclopedia (Biblioteca):** Muestra todo el catálogo a color normal de consulta (sin conteo de posesión, sin grises ni botones de compra).
+  - **Perfil de Tamer y Misiones/Medallas:** Permite destacar hasta **3 Cartas Favoritas** (restringidas a cartas poseídas, renderizadas con su rareza desbloqueada), exhibe **Logros y Medallas** (*Bronce, Plata, Oro, Platino y Soberano*), títulos progresivos y misiones diarias/semanales.
+- **🛡️ Panel de Administración Completo (`admin`):**
+  - **10 KPIs Interactivos en tiempo real:** Clic en cualquier métrica (*Jugadores Online, Casual/Ranked/Privadas en curso, Cola Matchmaking, Finalizadas, Usuarios, Sancionados, Economía y Movimientos*) para inspeccionar su listado en vivo y moderar salas activas.
+  - **ABM 360° de Usuarios con Buscador y Filtros:** Ver perfil completo, historial, cartas poseídas, rarezas, consumibles y decks creados; crear cuentas, editar nombre, contraseña, rol (`user` / `admin`), MMR, monedas, puntos de desarme, sobres gratis, agregar/quitar cartas y rarezas, otorgar/revocar títulos y medallas, **bloquear/desbloquear**, **banear/desbanear** (temporal o permanente con motivo) y **eliminar cuentas**.
 
 ---
 
@@ -86,21 +99,21 @@ Está diseñado y optimizado nativamente para **PHP 8.5.13** con **cero dependen
 
 ```text
 digitcg/
-├── api/                    # Endpoints JSON RESTful (auth, cards, decks, lobby, match, profile)
+├── api/                    # Endpoints JSON RESTful (auth, cards, decks, lobby, match, profile, shop, rewards, admin)
 ├── assets/
 │   ├── cards/              # Dorsos oficiales (.webp), cartas locales opcionales y carpeta tokens/ (01..19)
-│   ├── css/                # Estilos modulares (main.css, board.css, rarity.css)
-│   ├── js/                 # Módulos ES6 del cliente (app, api, lobby, sandbox, deckbuilder, encyclopedia, profile, help, rules, cards-ui)
+│   ├── css/                # Estilos modulares (main.css, board.css, rarity.css con 6 shaders distintos)
+│   ├── js/                 # Módulos ES6 (app, api, lobby, sandbox, shop, rewards, admin, deckbuilder, encyclopedia, profile, help, rules, cards-ui)
 │   └── rules/              # Documentos oficiales en PDF (manual.pdf, general_rule.pdf, tournament_rules.pdf)
-├── bin/                    # Scripts CLI de administración (sync_cards.php, migrate.php)
+├── bin/                    # Scripts CLI (sync_cards.php, migrate.php, make_admin.php)
 ├── config/
 │   └── config.php          # Configuración de Base de Datos, seguridad y parámetros de juego
 ├── sql/
-│   └── schema.sql          # Esquema completo de Base de Datos MySQL / MariaDB y semilla de títulos
+│   └── schema.sql          # Esquema completo MySQL/MariaDB (usuarios, colección, tienda, misiones, logros, partidas)
 ├── src/
-│   ├── bootstrap.php       # Autoloader PSR-4 ligero e inicialización
-│   ├── Core/               # Database (PDO), Security (Sesiones, CSRF, Rate-Limit), Response
-│   └── Services/           # SandboxEngine, MatchmakingService, DeckService, CardService, AuthService
+│   ├── bootstrap.php       # Autoloader PSR-4 ligero e inicialización (PHP 8.5+)
+│   ├── Core/               # Database (Pdo\Mysql + UTF-8), Security (Sesiones, CSRF, Admin Guard, Rate-Limit), Response
+│   └── Services/           # SandboxEngine, MatchmakingService, ShopService, ProgressionService, AdminService, DeckService, CardService, AuthService
 ├── all_cards.json          # Índice maestro de códigos de cartas para sincronización del catálogo
 ├── .htaccess               # Reglas de seguridad Apache, bloqueo de carpetas internas y cabeceras HTTP
 └── index.php               # Punto de entrada único (SPA) con inyección segura de CSRF y CSP
@@ -172,9 +185,13 @@ Tienes **dos formas** de poblar la base de datos:
   2. Desde el `phpMyAdmin` de tu PC local, exporta la base de datos `digitcg` en un archivo `.sql.gz` (comprimido con gzip, ocupa apenas ~1.5 MB con todas las cartas ya listas).
   3. En el `phpMyAdmin` de tu hosting web, importa ese archivo `.sql.gz`. ¡Tendrás las tablas, los sets, las +5.200 cartas y los 19 Tokens listos al instante sin usar SSH!
 
-#### Paso 5: ¡Listo para Jugar!
-1. Abre `https://tudominio.com` en tu navegador.
-2. Registra tu cuenta de Tamer: el sistema te entregará automáticamente un **Mazo Starter legal de 50 cartas** para que puedas entrar a jugar de inmediato.
+#### Paso 5: Cuenta Administrador y Puesta en Marcha
+1. Al ejecutar `php bin/migrate.php`, si no existe ningún administrador se crea automáticamente la cuenta inicial **`admin`** con contraseña **`AdminDigi2026!`** (cámbiala inmediatamente desde el menú **🛡️ Admin** tras tu primer inicio de sesión en producción).
+2. También puedes crear o promover cualquier cuenta a Administrador por CLI en cualquier momento:
+   ```bash
+   php bin/make_admin.php mi_usuario MiClaveSegura2026!
+   ```
+3. Abre `https://tudominio.com` en tu navegador. Cada nuevo jugador que se registre recibirá automáticamente su **Mazo de Inicio** y sus cartas iniciales para comenzar a competir y progresar en la Tienda.
 
 ---
 

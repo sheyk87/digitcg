@@ -26,6 +26,15 @@ CREATE TABLE IF NOT EXISTS `users` (
     `username` VARCHAR(32) NOT NULL UNIQUE,
     `email` VARCHAR(120) DEFAULT NULL UNIQUE,
     `password_hash` VARCHAR(255) NOT NULL,
+    `role` ENUM('user', 'admin') NOT NULL DEFAULT 'user',
+    `account_status` ENUM('active', 'locked', 'banned') NOT NULL DEFAULT 'active',
+    `ban_reason` VARCHAR(255) DEFAULT NULL,
+    `banned_until` DATETIME DEFAULT NULL,
+    `coins` INT UNSIGNED NOT NULL DEFAULT 0,
+    `dismantle_points` INT UNSIGNED NOT NULL DEFAULT 0,
+    `free_packs` INT UNSIGNED NOT NULL DEFAULT 0,
+    `highest_tier_idx` TINYINT UNSIGNED NOT NULL DEFAULT 1,
+    `favorite_cards_json` VARCHAR(160) NOT NULL DEFAULT '[]',
     `avatar_card` VARCHAR(24) NOT NULL DEFAULT 'BT1-010',
     `bio` VARCHAR(240) NOT NULL DEFAULT '',
     `selected_title_id` INT UNSIGNED DEFAULT 1,
@@ -232,25 +241,117 @@ CREATE TABLE IF NOT EXISTS `match_chat` (
     CONSTRAINT `fk_mc_match` FOREIGN KEY (`match_id`) REFERENCES `matches`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 11. Colección de cartas e inventario de rareza por jugador
+CREATE TABLE IF NOT EXISTS `user_cards` (
+    `user_id` INT UNSIGNED NOT NULL,
+    `card_number` VARCHAR(24) NOT NULL,
+    `quantity` INT UNSIGNED NOT NULL DEFAULT 1,
+    `unlocked_rarity` ENUM('C', 'U', 'R', 'SR', 'SEC', 'SP') NOT NULL DEFAULT 'C',
+    `obtained_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (`user_id`, `card_number`),
+    INDEX `idx_uc_user_qty` (`user_id`, `quantity`),
+    CONSTRAINT `fk_uc_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_uc_card` FOREIGN KEY (`card_number`) REFERENCES `cards`(`card_number`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 12. Títulos otorgados explícitamente o desbloqueados por el jugador
+CREATE TABLE IF NOT EXISTS `user_titles` (
+    `user_id` INT UNSIGNED NOT NULL,
+    `title_id` INT UNSIGNED NOT NULL,
+    `unlocked_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`user_id`, `title_id`),
+    CONSTRAINT `fk_ut_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ut_title` FOREIGN KEY (`title_id`) REFERENCES `titles`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 13. Catálogo de Logros y Medallas coleccionables
+CREATE TABLE IF NOT EXISTS `achievements` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `code` VARCHAR(50) NOT NULL UNIQUE,
+    `name` VARCHAR(100) NOT NULL,
+    `description` VARCHAR(255) NOT NULL,
+    `category` VARCHAR(32) NOT NULL DEFAULT 'combat',
+    `medal_tier` ENUM('bronze', 'silver', 'gold', 'platinum', 'sovereign') NOT NULL DEFAULT 'bronze',
+    `icon` VARCHAR(16) NOT NULL DEFAULT '🏅',
+    `metric_key` VARCHAR(40) NOT NULL,
+    `target_value` INT UNSIGNED NOT NULL DEFAULT 1,
+    `reward_coins` INT UNSIGNED NOT NULL DEFAULT 0,
+    `reward_shards` INT UNSIGNED NOT NULL DEFAULT 0,
+    `reward_packs` INT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `user_achievements` (
+    `user_id` INT UNSIGNED NOT NULL,
+    `achievement_id` INT UNSIGNED NOT NULL,
+    `unlocked_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`user_id`, `achievement_id`),
+    CONSTRAINT `fk_ua_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ua_ach` FOREIGN KEY (`achievement_id`) REFERENCES `achievements`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 14. Misiones Diarias y Semanales
+CREATE TABLE IF NOT EXISTS `missions` (
+    `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `code` VARCHAR(50) NOT NULL UNIQUE,
+    `period_type` ENUM('daily', 'weekly') NOT NULL DEFAULT 'daily',
+    `name` VARCHAR(100) NOT NULL,
+    `description` VARCHAR(255) NOT NULL,
+    `metric_key` VARCHAR(40) NOT NULL,
+    `target_value` INT UNSIGNED NOT NULL DEFAULT 1,
+    `reward_coins` INT UNSIGNED NOT NULL DEFAULT 0,
+    `reward_shards` INT UNSIGNED NOT NULL DEFAULT 0,
+    `reward_packs` INT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `user_missions` (
+    `user_id` INT UNSIGNED NOT NULL,
+    `mission_id` INT UNSIGNED NOT NULL,
+    `period_key` VARCHAR(16) NOT NULL,
+    `progress` INT UNSIGNED NOT NULL DEFAULT 0,
+    `completed_at` DATETIME DEFAULT NULL,
+    `claimed_at` DATETIME DEFAULT NULL,
+    PRIMARY KEY (`user_id`, `mission_id`, `period_key`),
+    INDEX `idx_um_user_period` (`user_id`, `period_key`),
+    CONSTRAINT `fk_um_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_um_mission` FOREIGN KEY (`mission_id`) REFERENCES `missions`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 15. Historial de transacciones de Tienda y Economía
+CREATE TABLE IF NOT EXISTS `shop_transactions` (
+    `id` BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    `user_id` INT UNSIGNED NOT NULL,
+    `tx_type` VARCHAR(32) NOT NULL,
+    `summary` VARCHAR(255) NOT NULL,
+    `coins_delta` INT NOT NULL DEFAULT 0,
+    `shards_delta` INT NOT NULL DEFAULT 0,
+    `packs_delta` INT NOT NULL DEFAULT 0,
+    `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_st_user_date` (`user_id`, `created_at` DESC),
+    CONSTRAINT `fk_st_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
 
--- Semilla de Títulos seleccionables y desbloqueables
+-- Semilla de Títulos desbloqueables progresivamente por victorias y divisiones (UTF-8 puro)
 INSERT INTO `titles` (`id`, `code`, `name`, `description`, `badge_color`, `is_default`, `min_elo`, `min_wins`) VALUES
 (1, 'novice_tamer', 'Tamer Iniciado', 'Explorador recién llegado al Mundo Digital.', '#00d4ff', 1, 0, 0),
-(2, 'chosen_child', 'Niño Elegido', 'Portador de un Digivice y un vínculo inquebrantable.', '#ff9f1c', 1, 0, 0),
-(3, 'crest_courage', 'Emblema del Valor', 'Nunca retrocede ante un Digimon de nivel Mega.', '#ff4d4d', 1, 0, 0),
-(4, 'crest_friendship', 'Emblema de la Amistad', 'Combate con precisión fría y lealtad absoluta.', '#3b82f6', 1, 0, 0),
-(5, 'royal_knight', 'Caballero Real', 'Guardián de la red bajo las órdenes de Yggdrasil.', '#facc15', 1, 0, 0),
-(6, 'demon_lord', 'Señor Demonio', 'Maestro del Trash y las estrategias oscuras.', '#a855f7', 1, 0, 0),
-(7, 'memory_architect', 'Arquitecto de Memoria', 'Calcula cada punto del Memory Gauge al milímetro.', '#10b981', 1, 0, 0),
-(8, 'security_breaker', 'Rompe-Seguridades', 'Especialista en múltiples Security Checks por turno.', '#ef4444', 1, 0, 0),
-(9, 'x_antibody_carrier', 'Portador Anticuerpo-X', 'Evolución continua más allá de los límites.', '#06b6d4', 1, 0, 0),
-(10, 'veteran_duelist', 'Tamer Veterano', 'Alcanza al menos 10 victorias en Casual o Ranked.', '#f97316', 0, 0, 10),
-(11, 'ultimate_strategist', 'Estratega Supremo', 'Supera los 1200 puntos de Elo en Ranked.', '#eab308', 0, 1200, 0),
-(12, 'digimon_sovereign', 'Soberano Digital', 'Alcanza la élite competitiva con 1400+ de Elo.', '#f43f5e', 0, 1400, 0)
+(2, 'chosen_child', 'Niño Elegido', 'Obtén tu primera victoria oficial en Casual o Ranked.', '#ff9f1c', 0, 0, 1),
+(3, 'crest_courage', 'Emblema del Valor', 'Alcanza 3 victorias acumuladas en duelos online.', '#ff4d4d', 0, 0, 3),
+(4, 'crest_friendship', 'Emblema de la Amistad', 'Alcanza 5 victorias acumuladas en duelos online.', '#3b82f6', 0, 0, 5),
+(5, 'veteran_duelist', 'Tamer Veterano', 'Alcanza al menos 10 victorias en Casual o Ranked.', '#f97316', 0, 0, 10),
+(6, 'memory_architect', 'Arquitecto de Memoria', 'Alcanza 20 victorias dominando el Memory Gauge.', '#10b981', 0, 0, 20),
+(7, 'security_breaker', 'Rompe-Seguridades', 'Alcanza 35 victorias rompiendo defensas rivales.', '#ef4444', 0, 0, 35),
+(8, 'demon_lord', 'Señor Demonio', 'Alcanza 50 victorias acumuladas en la red.', '#a855f7', 0, 0, 50),
+(9, 'royal_knight', 'Caballero Real', 'Alcanza 100 victorias consagrándote ante Yggdrasil.', '#facc15', 0, 0, 100),
+(10, 'champion_riser', 'Contendiente Champion', 'Asciende a la división Champion (1050+ MMR).', '#60a5fa', 0, 1050, 0),
+(11, 'x_antibody_carrier', 'Portador Anticuerpo-X', 'Asciende a la división Ultimate (1150+ MMR).', '#06b6d4', 0, 1150, 0),
+(12, 'ultimate_strategist', 'Estratega Mega', 'Asciende a la división Mega (1250+ MMR).', '#eab308', 0, 1250, 0),
+(13, 'digimon_sovereign', 'Soberano Digital', 'Alcanza la élite competitiva Ultra / Soberano (1400+ MMR).', '#f43f5e', 0, 1400, 0)
 ON DUPLICATE KEY UPDATE
     `name` = VALUES(`name`),
     `description` = VALUES(`description`),
     `badge_color` = VALUES(`badge_color`),
+    `is_default` = VALUES(`is_default`),
     `min_elo` = VALUES(`min_elo`),
     `min_wins` = VALUES(`min_wins`);

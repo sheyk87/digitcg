@@ -69,12 +69,7 @@ switch ($action) {
         Response::json($res);
 
     case 'starter':
-        $arch = (string)($body['archetype'] ?? 'red_greymon');
-        $res = DeckService::createStarterDeckForUser($uid, $arch);
-        if (!$res['ok']) {
-            Response::error($res['error'], 400);
-        }
-        Response::json($res);
+        Response::error('El Mazo de Inicio se entrega únicamente al crear la cuenta. Desbloquea nuevas cartas en la Tienda.', 403);
 
     default:
         Response::error('Acción de mazo inválida.', 400);

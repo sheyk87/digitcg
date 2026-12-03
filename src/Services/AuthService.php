@@ -96,8 +96,11 @@ final class AuthService
         $settingsJson = json_encode(self::defaultSettings(), JSON_UNESCAPED_UNICODE);
 
         $ins = $pdo->prepare("
-            INSERT INTO users (username, password_hash, avatar_card, selected_title_id, elo_rating, peak_elo, settings_json)
-            VALUES (:u, :h, 'BT1-010', 1, 1000, 1000, :s)
+            INSERT INTO users (
+                username, password_hash, role, account_status, avatar_card, selected_title_id,
+                elo_rating, peak_elo, coins, dismantle_points, free_packs, highest_tier_idx, settings_json
+            )
+            VALUES (:u, :h, 'user', 'active', 'BT1-010', 1, 1000, 1000, 0, 0, 0, 1, :s)
         ");
         $ins->execute([
             ':u' => $username,
@@ -106,11 +109,15 @@ final class AuthService
         ]);
 
         $userId = (int)$pdo->lastInsertId();
+        $pdo->prepare("INSERT IGNORE INTO user_titles (user_id, title_id) VALUES (:uid, 1)")
+            ->execute([':uid' => $userId]);
+
         Security::setAuthenticatedUser($userId);
 
-        // Crear un mazo inicial legal de regalo para que el jugador pueda probar partidas de inmediato
+        // Crear el mazo de inicio único y acreditar únicamente sus cartas en user_cards (rareza C)
         try {
-            DeckService::createStarterDeckForUser($userId, 'red_greymon');
+            DeckService::createStarterDeckForUser($userId, 'red_greymon', true);
+            ProgressionService::evaluateAndUnlockAchievementsInTransaction($pdo, $userId);
         } catch (\Throwable $e) {
             error_log('[StarterDeck Init] ' . $e->getMessage());
         }
@@ -135,7 +142,12 @@ final class AuthService
         }
 
         $pdo = Database::getConnection();
-        $stmt = $pdo->prepare("SELECT id, password_hash FROM users WHERE username = :u LIMIT 1");
+        $stmt = $pdo->prepare("
+            SELECT id, password_hash, account_status, ban_reason, banned_until
+            FROM users
+            WHERE username = :u
+            LIMIT 1
+        ");
         $stmt->execute([':u' => $username]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -148,6 +160,33 @@ final class AuthService
         }
 
         $userId = (int)$row['id'];
+        $status = (string)($row['account_status'] ?? 'active');
+
+        if ($status === 'banned' && !empty($row['banned_until']) && strtotime((string)$row['banned_until']) <= time()) {
+            $pdo->prepare("UPDATE users SET account_status = 'active', ban_reason = NULL, banned_until = NULL WHERE id = :id")
+                ->execute([':id' => $userId]);
+            $status = 'active';
+        }
+
+        if ($status === 'locked') {
+            $extra = !empty($row['ban_reason']) ? ' Motivo: ' . $row['ban_reason'] : '';
+            return [
+                'ok' => false,
+                'error' => 'Tu cuenta se encuentra bloqueada temporalmente por un administrador.' . $extra,
+                'status' => 403,
+            ];
+        }
+
+        if ($status === 'banned') {
+            $untilTxt = !empty($row['banned_until']) ? (' hasta ' . $row['banned_until']) : ' de forma permanente';
+            $reasonTxt = !empty($row['ban_reason']) ? (' Motivo: ' . $row['ban_reason']) : '';
+            return [
+                'ok' => false,
+                'error' => "Tu cuenta ha sido suspendida{$untilTxt}.{$reasonTxt}",
+                'status' => 403,
+            ];
+        }
+
         $upd = $pdo->prepare("UPDATE users SET last_seen_at = NOW() WHERE id = :id");
         $upd->execute([':id' => $userId]);
 
@@ -203,6 +242,58 @@ final class AuthService
         ];
     }
 
+    public static function hydrateFavoriteCards(PDO $pdo, int $userId, ?string $favJson): array
+    {
+        if (!$favJson) {
+            return [];
+        }
+        $codes = json_decode($favJson, true);
+        if (!is_array($codes) || empty($codes)) {
+            return [];
+        }
+        $cleanCodes = [];
+        foreach ($codes as $c) {
+            if (is_string($c)) {
+                $trimmed = trim($c);
+                if ($trimmed !== '' && !in_array($trimmed, $cleanCodes, true)) {
+                    $cleanCodes[] = $trimmed;
+                }
+            }
+            if (count($cleanCodes) >= 3) {
+                break;
+            }
+        }
+        if (empty($cleanCodes)) {
+            return [];
+        }
+
+        $ph = implode(',', array_fill(0, count($cleanCodes), '?'));
+        $stmt = $pdo->prepare("
+            SELECT c.*, uc.quantity AS owned_qty, uc.unlocked_rarity
+            FROM user_cards uc
+            INNER JOIN cards c ON c.card_number = uc.card_number
+            WHERE uc.user_id = ? AND uc.quantity > 0 AND uc.card_number IN ($ph)
+        ");
+        $stmt->execute(array_merge([$userId], $cleanCodes));
+
+        $byCode = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+            $item = CardService::formatCardForClient($r);
+            $item['catalog_rarity'] = $item['rarity'];
+            $item['rarity'] = !empty($r['unlocked_rarity']) ? (string)$r['unlocked_rarity'] : 'C';
+            $item['owned_qty'] = (int)$r['owned_qty'];
+            $byCode[$item['card_number']] = $item;
+        }
+
+        $ordered = [];
+        foreach ($cleanCodes as $cn) {
+            if (isset($byCode[$cn])) {
+                $ordered[] = $byCode[$cn];
+            }
+        }
+        return $ordered;
+    }
+
     public static function getSessionUser(int $userId): ?array
     {
         // Reconciliar primero cualquier partida activa cuyo tiempo de reconexión/turno ya haya expirado
@@ -214,8 +305,11 @@ final class AuthService
 
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare("
-            SELECT u.id, u.username, u.avatar_card, u.bio, u.selected_title_id,
+            SELECT u.id, u.username, u.role, u.account_status, u.banned_until,
+                   u.avatar_card, u.bio, u.selected_title_id,
                    u.elo_rating, u.peak_elo,
+                   u.coins, u.dismantle_points, u.free_packs, u.highest_tier_idx,
+                   u.favorite_cards_json,
                    u.casual_wins, u.casual_losses, u.casual_draws,
                    u.ranked_wins, u.ranked_losses, u.ranked_draws,
                    u.private_played, u.abandon_count, u.abandon_streak,
@@ -233,8 +327,34 @@ final class AuthService
             return null;
         }
 
+        $accStatus = (string)($row['account_status'] ?? 'active');
+        if ($accStatus === 'banned' && !empty($row['banned_until']) && strtotime((string)$row['banned_until']) <= time()) {
+            $pdo->prepare("UPDATE users SET account_status = 'active', ban_reason = NULL, banned_until = NULL WHERE id = :id")
+                ->execute([':id' => $userId]);
+            $accStatus = 'active';
+        }
+        if ($accStatus !== 'active') {
+            return null;
+        }
+
         // Actualizar presencia ligera
         $pdo->prepare("UPDATE users SET last_seen_at = NOW() WHERE id = :id")->execute([':id' => $userId]);
+
+        // Contar misiones completadas pendientes de reclamar
+        $dailyKey = ProgressionService::currentPeriodKey('daily');
+        $weeklyKey = ProgressionService::currentPeriodKey('weekly');
+        $umStmt = $pdo->prepare("
+            SELECT COUNT(*)
+            FROM missions m
+            INNER JOIN user_missions um
+              ON um.mission_id = m.id
+             AND um.user_id = :uid
+             AND um.period_key = IF(m.period_type = 'weekly', :wk, :dk)
+            WHERE (um.progress >= m.target_value OR um.completed_at IS NOT NULL)
+              AND um.claimed_at IS NULL
+        ");
+        $umStmt->execute([':uid' => $userId, ':wk' => $weeklyKey, ':dk' => $dailyKey]);
+        $unclaimedMissions = (int)$umStmt->fetchColumn();
 
         // Buscar si tiene partida activa en curso para reconexión o control multi-pestaña
         $activeStmt = $pdo->prepare("
@@ -272,9 +392,13 @@ final class AuthService
             ];
         }
 
+        $role = (string)($row['role'] ?? 'user');
+
         return [
             'id' => (int)$row['id'],
             'username' => $row['username'],
+            'role' => $role,
+            'is_admin' => ($role === 'admin'),
             'avatar_card' => $row['avatar_card'],
             'bio' => $row['bio'],
             'selected_title_id' => (int)($row['selected_title_id'] ?? 1),
@@ -282,6 +406,12 @@ final class AuthService
             'title_color' => $row['title_color'] ?? '#00d4ff',
             'elo_rating' => (int)$row['elo_rating'],
             'peak_elo' => (int)$row['peak_elo'],
+            'coins' => (int)($row['coins'] ?? 0),
+            'dismantle_points' => (int)($row['dismantle_points'] ?? 0),
+            'free_packs' => (int)($row['free_packs'] ?? 0),
+            'highest_tier_idx' => (int)($row['highest_tier_idx'] ?? 1),
+            'unclaimed_missions' => $unclaimedMissions,
+            'favorite_cards' => self::hydrateFavoriteCards($pdo, $userId, $row['favorite_cards_json'] ?? null),
             'rank_tier' => self::computeRankTier((int)$row['elo_rating']),
             'ranked_status' => self::computeRankedStatus($row),
             'settings' => self::parseSettings($row['settings_json']),
@@ -372,7 +502,16 @@ final class AuthService
     public static function updateProfile(int $userId, array $input): array
     {
         $pdo = Database::getConnection();
-        $uStmt = $pdo->prepare("SELECT peak_elo, casual_wins, ranked_wins, selected_title_id, avatar_card, bio FROM users WHERE id = :id");
+        try {
+            ProgressionService::evaluateAndUnlockAchievementsInTransaction($pdo, $userId);
+        } catch (\Throwable $e) {
+            error_log('[Profile Eval] ' . $e->getMessage());
+        }
+
+        $uStmt = $pdo->prepare("
+            SELECT peak_elo, casual_wins, ranked_wins, selected_title_id, avatar_card, bio, favorite_cards_json
+            FROM users WHERE id = :id
+        ");
         $uStmt->execute([':id' => $userId]);
         $u = $uStmt->fetch(PDO::FETCH_ASSOC);
         if (!$u) {
@@ -387,10 +526,12 @@ final class AuthService
             return ['ok' => false, 'error' => 'Título inválido.'];
         }
 
-        $totalWins = (int)$u['casual_wins'] + (int)$u['ranked_wins'];
-        $peakElo = (int)$u['peak_elo'];
-        if (!(int)$title['is_default'] && ($peakElo < (int)$title['min_elo'] || $totalWins < (int)$title['min_wins'])) {
-            return ['ok' => false, 'error' => 'Aún no cumples los requisitos para equipar este título.'];
+        if (!(int)$title['is_default']) {
+            $utStmt = $pdo->prepare("SELECT 1 FROM user_titles WHERE user_id = :uid AND title_id = :tid LIMIT 1");
+            $utStmt->execute([':uid' => $userId, ':tid' => $titleId]);
+            if (!$utStmt->fetchColumn()) {
+                return ['ok' => false, 'error' => 'Aún no has desbloqueado este título.'];
+            }
         }
 
         $avatarCard = isset($input['avatar_card']) ? Security::cleanString($input['avatar_card'], 24) : (string)$u['avatar_card'];
@@ -405,11 +546,55 @@ final class AuthService
 
         $bio = isset($input['bio']) ? Security::cleanString($input['bio'], 200) : (string)$u['bio'];
 
-        $upd = $pdo->prepare("UPDATE users SET selected_title_id = :tid, avatar_card = :av, bio = :bio WHERE id = :id");
+        $favJson = $u['favorite_cards_json'] ?? null;
+        if (array_key_exists('favorite_cards', $input)) {
+            if (!is_array($input['favorite_cards'])) {
+                return ['ok' => false, 'error' => 'Formato de cartas favoritas inválido.'];
+            }
+            $cleanFavs = [];
+            foreach ($input['favorite_cards'] as $rawCode) {
+                $cn = Security::cleanString((string)$rawCode, 24);
+                if ($cn !== '' && !in_array($cn, $cleanFavs, true)) {
+                    $cleanFavs[] = $cn;
+                }
+            }
+            if (count($cleanFavs) > 3) {
+                return ['ok' => false, 'error' => 'Solo puedes seleccionar hasta 3 cartas favoritas en tu perfil.'];
+            }
+            if (!empty($cleanFavs)) {
+                $ph = implode(',', array_fill(0, count($cleanFavs), '?'));
+                $ownStmt = $pdo->prepare("
+                    SELECT card_number
+                    FROM user_cards
+                    WHERE user_id = ? AND quantity >= 1 AND card_number IN ($ph)
+                ");
+                $ownStmt->execute(array_merge([$userId], $cleanFavs));
+                $ownedMap = [];
+                foreach ($ownStmt->fetchAll(PDO::FETCH_COLUMN) as $ocn) {
+                    $ownedMap[(string)$ocn] = true;
+                }
+                foreach ($cleanFavs as $cn) {
+                    if (!isset($ownedMap[$cn])) {
+                        return [
+                            'ok' => false,
+                            'error' => "Solo puedes elegir como favorita una carta que poseas en tu colección ({$cn}).",
+                        ];
+                    }
+                }
+            }
+            $favJson = json_encode($cleanFavs, JSON_UNESCAPED_UNICODE);
+        }
+
+        $upd = $pdo->prepare("
+            UPDATE users
+            SET selected_title_id = :tid, avatar_card = :av, bio = :bio, favorite_cards_json = :fav
+            WHERE id = :id
+        ");
         $upd->execute([
             ':tid' => $titleId,
             ':av' => $avatarCard,
             ':bio' => $bio,
+            ':fav' => $favJson,
             ':id' => $userId,
         ]);
 
@@ -422,9 +607,15 @@ final class AuthService
     public static function getPublicProfile(int $targetUserId, int $historyLimit = 25): ?array
     {
         $pdo = Database::getConnection();
+        try {
+            ProgressionService::evaluateAndUnlockAchievementsInTransaction($pdo, $targetUserId);
+        } catch (\Throwable $e) {
+            error_log('[PublicProfile Eval] ' . $e->getMessage());
+        }
+
         $stmt = $pdo->prepare("
-            SELECT u.id, u.username, u.avatar_card, u.bio, u.selected_title_id,
-                   u.elo_rating, u.peak_elo,
+            SELECT u.id, u.username, u.role, u.avatar_card, u.bio, u.selected_title_id,
+                   u.elo_rating, u.peak_elo, u.highest_tier_idx, u.favorite_cards_json,
                    u.casual_wins, u.casual_losses, u.casual_draws,
                    u.ranked_wins, u.ranked_losses, u.ranked_draws,
                    u.private_played, u.abandon_count, u.abandon_streak,
@@ -504,28 +695,71 @@ final class AuthService
             ];
         }
 
-        // Lista de títulos y estado de desbloqueo para este usuario
-        $totalWins = (int)$row['casual_wins'] + (int)$row['ranked_wins'];
-        $peakElo = (int)$row['peak_elo'];
+        // Lista de títulos desbloqueados por mérito o por administración
+        $utStmt = $pdo->prepare("SELECT title_id FROM user_titles WHERE user_id = :uid");
+        $utStmt->execute([':uid' => $targetUserId]);
+        $ownedTitles = [];
+        foreach ($utStmt->fetchAll(PDO::FETCH_COLUMN) as $otid) {
+            $ownedTitles[(int)$otid] = true;
+        }
+
         $titles = [];
         foreach ($pdo->query("SELECT id, code, name, description, badge_color, is_default, min_elo, min_wins FROM titles ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) as $t) {
-            $unlocked = ((int)$t['is_default'] === 1)
-                || ($peakElo >= (int)$t['min_elo'] && $totalWins >= (int)$t['min_wins']);
+            $tid = (int)$t['id'];
+            $unlocked = ((int)$t['is_default'] === 1) || isset($ownedTitles[$tid]);
             $titles[] = [
-                'id' => (int)$t['id'],
+                'id' => $tid,
                 'code' => $t['code'],
                 'name' => $t['name'],
                 'description' => $t['description'],
                 'badge_color' => $t['badge_color'],
+                'min_elo' => (int)$t['min_elo'],
+                'min_wins' => (int)$t['min_wins'],
                 'unlocked' => $unlocked,
             ];
         }
+
+        // Logros y Medallas obtenidos por el jugador
+        $achStmt = $pdo->prepare("
+            SELECT a.id, a.code, a.name, a.description, a.category, a.medal_tier, a.icon, ua.unlocked_at
+            FROM achievements a
+            LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.user_id = :uid
+            ORDER BY (ua.unlocked_at IS NULL) ASC,
+                     FIELD(a.medal_tier, 'sovereign', 'platinum', 'gold', 'silver', 'bronze'),
+                     a.id ASC
+        ");
+        $achStmt->execute([':uid' => $targetUserId]);
+        $achievements = [];
+        $earnedMedalsCount = 0;
+        foreach ($achStmt->fetchAll(PDO::FETCH_ASSOC) as $ar) {
+            $isUnl = !empty($ar['unlocked_at']);
+            if ($isUnl) {
+                $earnedMedalsCount++;
+            }
+            $achievements[] = [
+                'id' => (int)$ar['id'],
+                'code' => $ar['code'],
+                'name' => $ar['name'],
+                'description' => $ar['description'],
+                'category' => $ar['category'],
+                'medal_tier' => $ar['medal_tier'],
+                'icon' => $ar['icon'],
+                'unlocked' => $isUnl,
+                'unlocked_at' => $ar['unlocked_at'],
+            ];
+        }
+
+        // Resumen de colección del jugador
+        $colStmt = $pdo->prepare("SELECT COUNT(*) AS unique_cnt, COALESCE(SUM(quantity), 0) AS total_cnt FROM user_cards WHERE user_id = :uid AND quantity > 0");
+        $colStmt->execute([':uid' => $targetUserId]);
+        $colRow = $colStmt->fetch(PDO::FETCH_ASSOC) ?: ['unique_cnt' => 0, 'total_cnt' => 0];
 
         $lastSeenTs = $row['last_seen_at'] ? strtotime((string)$row['last_seen_at']) : 0;
 
         return [
             'id' => (int)$row['id'],
             'username' => $row['username'],
+            'role' => $row['role'] ?? 'user',
             'avatar_card' => $row['avatar_card'],
             'bio' => $row['bio'],
             'selected_title_id' => (int)($row['selected_title_id'] ?? 1),
@@ -538,6 +772,14 @@ final class AuthService
             'is_online' => ($lastSeenTs > 0 && (time() - $lastSeenTs) <= 120),
             'created_at' => $row['created_at'],
             'stats' => self::formatStats($row),
+            'collection_summary' => [
+                'unique_cards' => (int)$colRow['unique_cnt'],
+                'total_copies' => (int)$colRow['total_cnt'],
+                'earned_medals' => $earnedMedalsCount,
+                'total_medals' => count($achievements),
+            ],
+            'favorite_cards' => self::hydrateFavoriteCards($pdo, $targetUserId, $row['favorite_cards_json'] ?? null),
+            'achievements' => $achievements,
             'history' => $history,
             'titles' => $titles,
         ];
@@ -554,6 +796,7 @@ final class AuthService
                    t.name AS title_name, t.badge_color AS title_color
             FROM users u
             LEFT JOIN titles t ON t.id = u.selected_title_id
+            WHERE u.account_status = 'active'
             ORDER BY u.elo_rating DESC, u.ranked_wins DESC, u.id ASC
             LIMIT :lim
         ");

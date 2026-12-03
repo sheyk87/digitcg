@@ -12,11 +12,14 @@ import {
     showToast,
     wasContextMenuJustOpened,
 } from './api.js';
+import { renderAdminView } from './admin.js';
+import { createCardElement } from './cards-ui.js';
 import { renderDeckBuilderView } from './deckbuilder.js';
 import { renderEncyclopediaView } from './encyclopedia.js';
 import { renderHelpView } from './help.js';
 import { openActiveMatchPromptModal, renderLobbyView, stopLobbyPolling } from './lobby.js';
 import { renderLeaderboardView, renderProfileView } from './profile.js';
+import { renderRewardsView } from './rewards.js';
 import { openRulesPdfModal } from './rules.js';
 import {
     destroySandboxSession,
@@ -25,15 +28,28 @@ import {
     notifyLeavingActiveMatchRoom,
     renderSandboxMatchView,
 } from './sandbox.js';
+import { renderShopView } from './shop.js';
 
 let currentUser = null;
 let currentRoute = 'lobby';
+let authPublicTimer = null;
 
 const navbar = document.getElementById('top-navbar');
 const appRoot = document.getElementById('app-root');
 const reconnectBtn = document.getElementById('btn-reconnect-banner');
 
-function updateNavbarUser(user) {
+function stopAuthPublicPolling() {
+    if (authPublicTimer) {
+        clearInterval(authPublicTimer);
+        authPublicTimer = null;
+    }
+}
+
+export function getCurrentUser() {
+    return currentUser;
+}
+
+export function updateNavbarUser(user) {
     currentUser = user;
     if (!user) {
         navbar.classList.add('hidden');
@@ -46,6 +62,7 @@ function updateNavbarUser(user) {
     const titleEl = document.getElementById('nav-usertitle');
     titleEl.textContent = user.title_name || 'Tamer Iniciado';
     titleEl.style.color = user.title_color || '#00d4ff';
+
     const eloEl = document.getElementById('nav-userelo');
     eloEl.textContent = `${user.elo_rating} MMR`;
     if (user.rank_tier?.color) {
@@ -53,6 +70,26 @@ function updateNavbarUser(user) {
         eloEl.style.borderColor = user.rank_tier.color;
         eloEl.style.background = 'rgba(255,255,255,0.05)';
         eloEl.title = `División: ${user.rank_tier.name}`;
+    }
+
+    const coinsEl = document.getElementById('nav-coins');
+    const shardsEl = document.getElementById('nav-shards');
+    const packsEl = document.getElementById('nav-packs');
+    if (coinsEl) coinsEl.textContent = Number(user.coins ?? 0).toLocaleString('es-ES');
+    if (shardsEl) shardsEl.textContent = Number(user.dismantle_points ?? 0).toLocaleString('es-ES');
+    if (packsEl) packsEl.textContent = Number(user.free_packs ?? 0).toLocaleString('es-ES');
+
+    const missBadge = document.getElementById('nav-missions-badge');
+    if (missBadge) {
+        const uncl = Number(user.unclaimed_missions ?? 0);
+        missBadge.textContent = String(uncl);
+        missBadge.classList.toggle('hidden', uncl <= 0);
+    }
+
+    const adminBtn = document.getElementById('nav-admin-btn');
+    if (adminBtn) {
+        const isAdmin = Boolean(user.is_admin || user.role === 'admin');
+        adminBtn.classList.toggle('hidden', !isAdmin);
     }
 
     if (user.active_match && user.active_match.status === 'active' && currentRoute !== 'match') {
@@ -63,17 +100,56 @@ function updateNavbarUser(user) {
     }
 }
 
+export async function refreshCurrentUser() {
+    try {
+        const s = await apiGet('api/auth.php', { action: 'session' });
+        if (s?.user) {
+            updateNavbarUser(s.user);
+            return s.user;
+        }
+    } catch (_) {}
+    return currentUser;
+}
+
+const RARITY_VIEWER_SPECS = {
+    C: {
+        title: 'Common (C) — Acabado Mate Limpio',
+        desc: 'Sin foil ni reflejos holográficos. Es el acabado inicial por defecto de las cartas de tu colección antes de mejorarlas.',
+    },
+    U: {
+        title: 'Uncommon (U) — Barrido Láser Esmeralda',
+        desc: 'Marco metálico esmeralda con haz de escaneo cibernético horizontal y reflejo verdoso suave al inclinar la carta.',
+    },
+    R: {
+        title: 'Rare (R) — Foil Plateado Cromado Diagonal',
+        desc: 'Lámina metálica cepillada en ángulo de 112° con destello especular de espejo plateado y acero azulado.',
+    },
+    SR: {
+        title: 'Super Rare (SR) — Holograma Arcoíris Prismático',
+        desc: 'Difracción holográfica de 7 colores con trama cruzada de diamante (+/-45°) que reacciona al ángulo 3D del cursor.',
+    },
+    SEC: {
+        title: 'Secret Rare (SEC) — Oro Líquido Imperial Estelar',
+        desc: 'Borde áureo radiante, baño de oro fundido en relieve y partículas estelares brillantes pulsantes.',
+    },
+    SP: {
+        title: 'Special / Ghost Rare (SP) — Matriz Cyber-Neón Cósmica',
+        desc: 'Máximo grado visual: red hexagonal cian/magenta con plasma cónico multicolor y halo neón cambiante.',
+    },
+};
+
 export function openSettingsModal() {
-    openModal('⚙️ Configuración y Opciones', (body) => {
+    openModal('⚙️ Configuración y Visor de Efectos de Rareza', (body) => {
+        const avatarCode = currentUser?.avatar_card || 'BT1-084';
         body.innerHTML = `
             <p style="margin-top:0;color:var(--text-muted);font-size:13px;">
-                Tus preferencias se guardan automáticamente en tu cuenta y se aplican al instante en toda la aplicación y en mitad de las partidas.
+                Tus preferencias se guardan en tu cuenta y se aplican al instante en toda la aplicación y durante las partidas.
             </p>
 
             <div class="setting-row">
                 <div>
                     <strong>✨ Efectos Visuales según Rareza (Foil / Hologramas / 3D)</strong>
-                    <div style="font-size:12px;color:var(--text-muted);">Muestra brillos cromados, prismáticos SR, aura dorada SEC e inclinación 3D en las cartas. Desactívalo si prefieres cartas planas o mayor rendimiento.</div>
+                    <div style="font-size:12px;color:var(--text-muted);">Activa los 6 acabados distintos (C, U, R, SR, SEC y SP) e inclinación 3D. Desactívalo para ver todas las cartas planas o ahorrar GPU.</div>
                 </div>
                 <label class="toggle-switch">
                     <input type="checkbox" id="opt-rarity" ${AppSettings.rarity_effects ? 'checked' : ''}>
@@ -81,7 +157,33 @@ export function openSettingsModal() {
                 </label>
             </div>
 
-            <div class="setting-row">
+            <!-- Visor Interactivo de Efectos por Rareza -->
+            <div class="rarity-viewer-box">
+                <div class="rarity-viewer-stage" id="settings-rarity-stage"></div>
+                <div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                        <strong style="font-size:13.5px;color:var(--accent-cyan);">🔬 Visor Interactivo de Acabados de Rareza</strong>
+                        <label style="font-size:11.5px;color:var(--text-muted);display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                            <input type="checkbox" id="opt-demo-float" checked> Auto-inclinar muestra
+                        </label>
+                    </div>
+                    <div class="rarity-tier-btns" id="settings-rarity-btns">
+                        ${['C', 'U', 'R', 'SR', 'SEC', 'SP'].map((r) => `
+                            <button type="button" class="rarity-tier-btn ${r === 'SR' ? 'active' : ''}" data-preview-rar="${r}">${r}</button>
+                        `).join('')}
+                    </div>
+                    <div id="settings-rarity-title" style="font-weight:800;font-size:13.5px;margin-bottom:4px;"></div>
+                    <div id="settings-rarity-desc" style="font-size:12.5px;color:var(--text-muted);line-height:1.45;"></div>
+                    <div id="settings-rarity-off-note" class="ranked-warn-alert ${AppSettings.rarity_effects ? 'hidden' : ''}" style="margin-top:8px;font-size:11.5px;">
+                        ⚠️ El interruptor de Efectos de Rareza está desactivado: actívalo arriba para apreciar cada acabado holográfico.
+                    </div>
+                    <div style="margin-top:8px;font-size:11.5px;color:var(--text-muted);">
+                        💡 Pasa el mouse sobre la carta de muestra para controlar manualmente el ángulo 3D del reflejo.
+                    </div>
+                </div>
+            </div>
+
+            <div class="setting-row" style="margin-top:8px;">
                 <div>
                     <strong>🎞️ Animaciones de Tablero</strong>
                     <div style="font-size:12px;color:var(--text-muted);">Transiciones suaves al girar cartas, resaltar jugadas del rival y elevar la mano.</div>
@@ -108,12 +210,60 @@ export function openSettingsModal() {
             </div>
         `;
 
+        const stage = body.querySelector('#settings-rarity-stage');
+        const rTitle = body.querySelector('#settings-rarity-title');
+        const rDesc = body.querySelector('#settings-rarity-desc');
+        const offNote = body.querySelector('#settings-rarity-off-note');
+        const floatChk = body.querySelector('#opt-demo-float');
+
+        const demoCardData = {
+            card_number: avatarCode,
+            name: 'Carta de Demostración',
+            type: 'Digimon',
+            color: 'White',
+            level: 7,
+            dp: 15000,
+            rarity: 'SR',
+            image_url: `https://images.digimoncard.io/images/cards/${encodeURIComponent(avatarCode)}.webp`,
+        };
+
+        const cardEl = createCardElement(demoCardData);
+        cardEl.classList.add('rarity-demo-motion');
+        stage.appendChild(cardEl);
+
+        cardEl.addEventListener('pointerenter', () => cardEl.classList.remove('rarity-demo-motion'));
+        cardEl.addEventListener('pointerleave', () => {
+            if (floatChk.checked) cardEl.classList.add('rarity-demo-motion');
+        });
+        floatChk.addEventListener('change', () => {
+            cardEl.classList.toggle('rarity-demo-motion', floatChk.checked);
+        });
+
+        function applyPreviewRarity(code) {
+            const spec = RARITY_VIEWER_SPECS[code] || RARITY_VIEWER_SPECS.C;
+            cardEl.dataset.rarity = code;
+            const tag = cardEl.querySelector('.rarity-tag');
+            if (tag) tag.textContent = code;
+            rTitle.textContent = spec.title;
+            rDesc.textContent = spec.desc;
+            body.querySelectorAll('[data-preview-rar]').forEach((b) => {
+                b.classList.toggle('active', b.dataset.previewRar === code);
+            });
+        }
+
+        applyPreviewRarity('SR');
+        body.querySelectorAll('[data-preview-rar]').forEach((btn) => {
+            btn.addEventListener('click', () => applyPreviewRarity(btn.dataset.previewRar));
+        });
+
         const rarityChk = body.querySelector('#opt-rarity');
         const animChk = body.querySelector('#opt-anim');
         const soundChk = body.querySelector('#opt-sound');
 
-        // Vista previa instantánea al cambiar el interruptor
-        rarityChk.addEventListener('change', () => applySettingsToDom({ rarity_effects: rarityChk.checked }));
+        rarityChk.addEventListener('change', () => {
+            applySettingsToDom({ rarity_effects: rarityChk.checked });
+            offNote.classList.toggle('hidden', rarityChk.checked);
+        });
         animChk.addEventListener('change', () => applySettingsToDom({ board_animations: animChk.checked }));
         soundChk.addEventListener('change', () => applySettingsToDom({ sound_effects: soundChk.checked }));
 
@@ -133,22 +283,50 @@ export function openSettingsModal() {
                 showToast(err.message, 'error');
             }
         });
-    }, '580px');
+    }, '700px');
+}
+
+function formatPublicPlayerPlainHtml(p, isRanked, showDelta = false) {
+    // Regla de privacidad en Login: nombres NO cliqueables hasta iniciar sesión
+    const uSpan = `<span class="public-player-name">${esc(p.username)}</span>`;
+    if (!isRanked) return uSpan;
+    const tCol = p.rank_tier?.color || '#10b981';
+    const tName = p.rank_tier?.name || 'Rookie';
+    let deltaStr = '';
+    if (showDelta && p.mmr_delta !== undefined) {
+        const d = Number(p.mmr_delta) || 0;
+        const dCol = d > 0 ? '#4ade80' : (d < 0 ? '#f87171' : 'var(--text-muted)');
+        deltaStr = ` <span style="color:${dCol};font-weight:800;font-size:11px;">(${d >= 0 ? '+' : ''}${d})</span>`;
+    }
+    return `${uSpan} <span class="mmr-div-badge" style="color:${esc(tCol)};" title="División: ${esc(tName)}">${p.mmr} MMR</span>${deltaStr}`;
+}
+
+function formatPublicStatusChip(st) {
+    const map = {
+        win: { txt: 'Victoria', cls: 'res-win' },
+        loss: { txt: 'Derrota', cls: 'res-loss' },
+        draw: { txt: 'Empate', cls: 'res-draw' },
+        abandon: { txt: 'Abandono', cls: 'res-abandon' },
+        no_penalty: { txt: 'Sin Penal.', cls: 'res-nocontest' },
+    };
+    const m = map[st] || map.loss;
+    return `<span class="res-chip ${m.cls}" style="font-size:10px;padding:1px 6px;">${m.txt}</span>`;
 }
 
 function renderAuthScreen() {
     stopLobbyPolling();
+    stopAuthPublicPolling();
     destroySandboxSession();
     navbar.classList.add('hidden');
     appRoot.classList.remove('match-fullscreen');
 
     appRoot.innerHTML = `
-        <div class="auth-wrap">
+        <div class="auth-split-layout">
             <div class="auth-card">
                 <div class="auth-header">
                     <div class="brand-glyph" style="margin:0 auto;width:44px;height:44px;font-size:22px;">◆</div>
                     <h1>DIGITCG <span style="color:var(--accent-cyan);">ONLINE</span></h1>
-                    <p style="margin:0;color:var(--text-muted);font-size:13px;">Simulador 100% Online · Full Sandbox Autoritativo</p>
+                    <p style="margin:0;color:var(--text-muted);font-size:13px;">Simulador 100% Online · Colección, Sobres y Ranked</p>
                 </div>
 
                 <div class="auth-tabs">
@@ -179,10 +357,148 @@ function renderAuthScreen() {
                     </button>
                 </div>
             </div>
+
+            <!-- Monitor Público de Actividad del Servidor en Pantalla de Login -->
+            <div class="panel">
+                <div class="section-header" style="margin-bottom:10px;">
+                    <div>
+                        <h2 class="section-title" style="font-size:18px;">🌐 Actividad en Vivo del Servidor Digital</h2>
+                        <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
+                            🔒 Vista pública en tiempo real — Inicia sesión para inspeccionar perfiles de jugadores y combatir.
+                        </div>
+                    </div>
+                    <button type="button" id="auth-refresh-public-btn" class="btn btn-sm">🔄 Actualizar</button>
+                </div>
+
+                <div class="lobby-live-kpis">
+                    <div class="live-kpi-box">
+                        <div>
+                            <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">🟢 Jugadores Online</div>
+                            <div style="font-size:12px;color:var(--text-muted);">Conectados ahora</div>
+                        </div>
+                        <span id="pub-kpi-online" class="live-kpi-num" style="color:var(--accent-green);">—</span>
+                    </div>
+                    <div class="live-kpi-box">
+                        <div>
+                            <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">⚔️ Partidas Casual</div>
+                            <div id="pub-kpi-casual-fin" style="font-size:12px;color:var(--text-muted);">En curso · 0 finalizadas</div>
+                        </div>
+                        <span id="pub-kpi-casual-act" class="live-kpi-num" style="color:var(--accent-cyan);">0</span>
+                    </div>
+                    <div class="live-kpi-box">
+                        <div>
+                            <div style="font-size:11.5px;color:var(--text-muted);text-transform:uppercase;font-weight:800;">🏆 Partidas Ranked</div>
+                            <div id="pub-kpi-ranked-fin" style="font-size:12px;color:var(--text-muted);">En curso · 0 finalizadas</div>
+                        </div>
+                        <span id="pub-kpi-ranked-act" class="live-kpi-num" style="color:var(--accent-gold);">0</span>
+                    </div>
+                </div>
+
+                <div class="lobby-feed-grid">
+                    <div>
+                        <h3 style="margin:0 0 8px;font-size:14px;">📡 Partidas Casual y Ranked en Curso</h3>
+                        <div id="pub-live-matches" style="display:flex;flex-direction:column;gap:8px;">
+                            <div style="color:var(--text-muted);font-size:12.5px;">Cargando actividad en vivo...</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 style="margin:0 0 8px;font-size:14px;">📜 Últimas 10 Partidas Finalizadas (Casual y Ranked)</h3>
+                        <div style="overflow-x:auto;">
+                            <table class="data-table" style="font-size:12px;">
+                                <thead>
+                                    <tr>
+                                        <th>Modo</th>
+                                        <th>Jugador 1</th>
+                                        <th>Jugador 2</th>
+                                        <th>Tiempo</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pub-recent-matches">
+                                    <tr><td colspan="4" style="color:var(--text-muted);">Cargando historial reciente...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     `;
 
     appRoot.querySelector('#auth-open-rules-btn')?.addEventListener('click', () => openRulesPdfModal('manual'));
+
+    async function loadPublicOverview() {
+        try {
+            const dash = await apiGet('api/lobby.php', { action: 'public_overview' });
+            const elOnline = appRoot.querySelector('#pub-kpi-online');
+            if (!elOnline) return;
+
+            elOnline.textContent = String(dash.online_players ?? 0);
+            appRoot.querySelector('#pub-kpi-casual-act').textContent = String(dash.active_counts?.casual ?? 0);
+            appRoot.querySelector('#pub-kpi-ranked-act').textContent = String(dash.active_counts?.ranked ?? 0);
+            appRoot.querySelector('#pub-kpi-casual-fin').textContent = `En curso · ${dash.finished_counts?.casual ?? 0} finalizadas`;
+            appRoot.querySelector('#pub-kpi-ranked-fin').textContent = `En curso · ${dash.finished_counts?.ranked ?? 0} finalizadas`;
+
+            const liveBox = appRoot.querySelector('#pub-live-matches');
+            if (!dash.active_matches?.length) {
+                liveBox.innerHTML = `<div class="stat-card" style="text-align:center;color:var(--text-muted);font-size:12.5px;">No hay partidas Casual ni Ranked en curso en este instante.</div>`;
+            } else {
+                liveBox.innerHTML = dash.active_matches.map((m) => {
+                    const isRnk = m.match_type === 'ranked';
+                    const modeTag = isRnk
+                        ? `<span class="mode-badge" style="background:rgba(250,204,21,0.18);color:var(--accent-gold);">🏆 Ranked</span>`
+                        : `<span class="mode-badge">⚔️ Casual</span>`;
+                    return `
+                        <div class="live-match-item">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                                ${modeTag}
+                                <span style="font-size:11.5px;color:var(--text-muted);">Turno ${m.turn_number} · ⏱️ ${formatDuration(m.elapsed_seconds)}</span>
+                            </div>
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;">
+                                <div>${formatPublicPlayerPlainHtml(m.p1, isRnk, false)}</div>
+                                <span style="font-weight:900;color:var(--text-muted);font-size:11px;">VS</span>
+                                <div>${formatPublicPlayerPlainHtml(m.p2, isRnk, false)}</div>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const recTbody = appRoot.querySelector('#pub-recent-matches');
+            if (!dash.recent_matches?.length) {
+                recTbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:16px;">Aún no hay partidas Casual o Ranked finalizadas.</td></tr>`;
+            } else {
+                recTbody.innerHTML = dash.recent_matches.map((r) => {
+                    const isRnk = r.match_type === 'ranked';
+                    const modeTxt = isRnk
+                        ? `<span style="color:var(--accent-gold);font-weight:800;">🏆 Ranked</span>`
+                        : `<span style="color:var(--accent-cyan);font-weight:700;">⚔️ Casual</span>`;
+                    return `
+                        <tr>
+                            <td>${modeTxt}</td>
+                            <td>
+                                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                                    ${formatPublicStatusChip(r.p1.status)}
+                                    ${formatPublicPlayerPlainHtml(r.p1, isRnk, true)}
+                                </div>
+                            </td>
+                            <td>
+                                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                                    ${formatPublicStatusChip(r.p2.status)}
+                                    ${formatPublicPlayerPlainHtml(r.p2, isRnk, true)}
+                                </div>
+                            </td>
+                            <td style="white-space:nowrap;font-weight:700;">⏱️ ${formatDuration(r.duration_seconds)}</td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+        } catch (_) {}
+    }
+
+    appRoot.querySelector('#auth-refresh-public-btn')?.addEventListener('click', loadPublicOverview);
+    loadPublicOverview();
+    authPublicTimer = setInterval(loadPublicOverview, 10000);
 
     let mode = 'login';
     const tabs = appRoot.querySelectorAll('.auth-tab');
@@ -194,7 +510,7 @@ function renderAuthScreen() {
             mode = t.dataset.mode;
             tabs.forEach((x) => x.classList.toggle('active', x === t));
             confirmWrap.classList.toggle('hidden', mode !== 'register');
-            submitBtn.textContent = mode === 'register' ? 'Registrarse (+ Mazo Starter Gratis)' : 'Entrar al Mundo Digital';
+            submitBtn.textContent = mode === 'register' ? 'Registrarse (+ Mazo de Inicio)' : 'Entrar al Mundo Digital';
         });
     });
 
@@ -211,9 +527,10 @@ function renderAuthScreen() {
                 password,
                 password_confirm: passwordConfirm,
             });
+            stopAuthPublicPolling();
             setCsrfToken(res.csrf_token);
             updateNavbarUser(res.user);
-            showToast(mode === 'register' ? '¡Cuenta creada! Se añadió un Mazo Starter a tu colección.' : `¡Bienvenido de nuevo, ${res.user.username}!`, 'success');
+            showToast(mode === 'register' ? '¡Cuenta creada! Se acreditaron las cartas de tu Mazo de Inicio.' : `¡Bienvenido de nuevo, ${res.user.username}!`, 'success');
             navigateTo('lobby');
         } catch (err) {
             showToast(err.message, 'error');
@@ -225,6 +542,7 @@ function renderAuthScreen() {
 
 async function enterMatch(matchId) {
     stopLobbyPolling();
+    stopAuthPublicPolling();
     currentRoute = 'match';
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
     reconnectBtn.classList.add('hidden');
@@ -234,10 +552,7 @@ async function enterMatch(matchId) {
         onOpenSettings: openSettingsModal,
         onExitMatch: async () => {
             destroySandboxSession();
-            try {
-                const s = await apiGet('api/auth.php', { action: 'session' });
-                if (s.user) updateNavbarUser(s.user);
-            } catch (_) {}
+            await refreshCurrentUser();
             navigateTo('lobby');
         },
     });
@@ -324,6 +639,11 @@ export async function navigateTo(route, skipMatchGuard = false) {
         return;
     }
 
+    if (route === 'admin' && !(currentUser.is_admin || currentUser.role === 'admin')) {
+        showToast('Acceso exclusivo para Administradores.', 'error');
+        return;
+    }
+
     if (!skipMatchGuard && currentRoute === 'match' && route !== 'match' && hasActiveOngoingMatch()) {
         confirmLeaveMatchNavigation(() => navigateTo(route, true));
         return;
@@ -335,6 +655,7 @@ export async function navigateTo(route, skipMatchGuard = false) {
     if (currentRoute === 'lobby' && route !== 'lobby') {
         stopLobbyPolling();
     }
+    stopAuthPublicPolling();
 
     currentRoute = route;
     appRoot.classList.remove('match-fullscreen');
@@ -344,19 +665,26 @@ export async function navigateTo(route, skipMatchGuard = false) {
     });
 
     if (route === 'lobby') {
-        const s = await apiGet('api/auth.php', { action: 'session' }).catch(() => null);
-        if (s?.user) updateNavbarUser(s.user);
+        await refreshCurrentUser();
         await renderLobbyView(appRoot, currentUser, {
             onNavigate: navigateTo,
             onEnterMatch: enterMatch,
-            onRefreshUser: async () => {
-                const fresh = await apiGet('api/auth.php', { action: 'session' }).catch(() => null);
-                if (fresh?.user) updateNavbarUser(fresh.user);
-                return fresh?.user || currentUser;
-            },
+            onRefreshUser: refreshCurrentUser,
+        });
+    } else if (route === 'shop') {
+        await renderShopView(appRoot, currentUser, {
+            onUserUpdated: (u) => updateNavbarUser(u),
+            onRefreshUser: refreshCurrentUser,
         });
     } else if (route === 'decks') {
-        await renderDeckBuilderView(appRoot);
+        await renderDeckBuilderView(appRoot, {
+            onUserUpdated: (u) => updateNavbarUser(u),
+            onNavigate: navigateTo,
+        });
+    } else if (route === 'rewards') {
+        await renderRewardsView(appRoot, currentUser, {
+            onUserUpdated: (u) => updateNavbarUser(u),
+        });
     } else if (route === 'encyclopedia') {
         await renderEncyclopediaView(appRoot);
     } else if (route === 'leaderboard') {
@@ -365,6 +693,10 @@ export async function navigateTo(route, skipMatchGuard = false) {
         await renderProfileView(appRoot, (u) => updateNavbarUser(u));
     } else if (route === 'help') {
         renderHelpView(appRoot);
+    } else if (route === 'admin') {
+        await renderAdminView(appRoot, currentUser, {
+            onRefreshSelf: refreshCurrentUser,
+        });
     }
 }
 
@@ -391,12 +723,14 @@ document.querySelectorAll('.nav-btn[data-route]').forEach((btn) => {
 });
 document.getElementById('btn-open-rules-nav')?.addEventListener('click', () => openRulesPdfModal('general'));
 document.getElementById('brand-logo')?.addEventListener('click', () => navigateTo('lobby'));
+document.getElementById('nav-currencies')?.addEventListener('click', () => navigateTo('shop'));
 document.getElementById('nav-user-pill')?.addEventListener('click', () => navigateTo('profile'));
 document.getElementById('btn-open-settings')?.addEventListener('click', openSettingsModal);
 document.getElementById('btn-logout')?.addEventListener('click', () => {
     const doLogout = async () => {
         try {
             stopLobbyPolling();
+            stopAuthPublicPolling();
             notifyLeavingActiveMatchRoom();
             destroySandboxSession();
             const res = await apiPost('api/auth.php', 'logout');
@@ -428,12 +762,10 @@ document.getElementById('btn-logout')?.addEventListener('click', () => {
             } catch (_) {}
 
             if (act && act.status === 'active' && sameTabMatchId === String(act.id)) {
-                // Recarga F5 en la misma pestaña de la partida -> reconectar directo al tablero
                 await enterMatch(act.id);
             } else {
                 await navigateTo('lobby', true);
                 if (act && act.status === 'active' && act.is_disconnected) {
-                    // Se cerró el navegador/pestaña y tiene una partida esperando reconexión (límite 2 min)
                     openActiveMatchPromptModal(act, {
                         isReconnectPrompt: true,
                         onReconnect: () => enterMatch(act.id),

@@ -1,22 +1,27 @@
-- En la pantalla de login, se debe ver la información de la cantidad de jugadores online, cantidad de partidas en curso casual y ranked y las ultimas 10 partidas finalizadas de casual y ranked.
-Todo se muestra pero sin poder hacer click en los jugadores, no se pueden ver los perfiles hasta tanto no se inicie sesión.
+- En la pantalla de login, se debe ver la información de la cantidad de jugadores online, cantidad de partidas en curso/finalizadas, tanto de casual y ranked y las ultimas 10 partidas finalizadas de casual y ranked.
+---- Todo se muestra pero sin poder hacer click en los jugadores, no se pueden ver los perfiles hasta tanto no se inicie sesión.
 - Los textos de los "titulos" de jugador están con errores en las letras con acentos, hay que corregirlos.
 - Los titulos se deben desbloquear según se ganen y según se suba en las divisiones.
 - Crea un sistema de recompensas, misiones y logros, como medallas, para que el jugador tenga incentivos para jugar.
 - Crea una tienda, donde los jugadores puedan realizar compra de sobres o packs, creando el sistema de apertura de sobres, el jugador debe poder filtrar por carta/set/color/etc/etc/etc.
 - En el perfil del jugador, se deben poder seleccionar hasta 3 cartas como favoritas para que se muestren en el perfil, solo se pueden seleccionar cartas que el jugador posea, también se ven los logros y medallas ganados.
-- Al crear las cuentas, se le crea el deck de inicio al jugador, estas son las unicas cartas que el jugador tiene disponibles, las demás las debe ir comprando en la tienda, se pueden vender las cartas que tenga repetidas el jugador (por un precio mucho menor), no puede vender cartas que tenga 4 o menos de la misma, es decir, el jugador va desbloqueando de a 1 las cartas, cuando tiene al menos 5 copias iguales, ahi recien puede vender o "desarmar".
+- Al crear las cuentas, se le crea el deck de inicio al jugador, estas son las unicas cartas que el jugador tiene disponibles, las demás las debe ir comprando en la tienda, se pueden vender/desarmar las cartas que tenga repetidas el jugador (por un precio mucho menor), no puede vender/desarmar cartas que tenga 4 o menos de la misma, es decir, el jugador va desbloqueando de a 1 las cartas, cuando tiene al menos 5 copias iguales, ahi recien puede vender o "desarmar".
 - "Desarmar" le da puntos para mejorar de rareza las cartas, segun la rareza de la carta que "desarma", le da distintos puntos.
-- Las rarezas de las cartas son en principio todas sin foil, el jugador las debe poder ir mejorando de rareza consumiendo los puntos que fué consiguiendo al "desarmar" cartas repetidas.
-- Entonces el sistema cuenta con 2 tipos de consumibles, la moneda de juego para comprar en la tienda, y los puntos de "desarme".
+- Las rarezas de las cartas son en principio todas comunes, sin foil, el jugador las debe poder ir mejorando de rareza consumiendo los puntos que fué consiguiendo al "desarmar" cartas repetidas.
 - los jugadores pueden conseguir la moneda de juego al ganar partidas casual y ranked, segun el tipo de partida gana cierta cantidad de monedas.
 - También gana monedas al subir de División, y gana también puntos de "Desarme" para mejorar la rareza de las cartas.
-- Los jugadores al subir de división ganan sobres "gratis" para poder abrir en la tienda.
+- Los jugadores al subir de división también ganan sobres de apertura "gratis" para poder abrir en la tienda del set que elija. Gana diferentes cantidades de sobres gratis según la división a la que sube.
 - Las cartas que no tenga el jugador, en el editor de deck las ve en gris, y las puede comprar.
+- Entonces el sistema cuenta con 3 tipos de consumibles, la moneda de juego para comprar en la tienda, los puntos de "desarme" y los sobres gratis.
+- Para el sistema Ranked, así como suben de división ganando puntos mmr de ranked, también deben poder bajar, ya que pierden puntos mmr de división al perder una partida.
 - El editor de deck le debe indicar en cada carta cuantas copias tiene de la misma.
 - Cuando el jugador mejora la rareza de una carta, se le mejoran todas las copias de la misma.
 - En la biblioteca el jugador ve todas las cartas normal, no cuantas tiene, ni en gris, ni compra.
 - En la tienda puede también comprar cartas específicas, por otro precio claro, y puede elegir la rareza de la carta a comprar (por un precio mucho mayor según la rareza elegida)
 - En la tienda, se le debe indicar al jugador cuantas cartas tiene de cada una, para saber cuales les falta comprar/conseguir, y si está viendo por sets, se le debe indicar cuantas tiene de ese set, por ejemplo 50/120 (esto es de las copias unicas, si tiene 3 agumon por ejemplo no se cuentan 3, sino 1)
+- En la configuración para activar/desactivar los efectos de cartas, quiero un visor de los efectos, para ver como se ve cada uno. Cada efecto de rareza debe ser diferente, no quiero que los efectos de rareza sean iguales entre si.
+- Quiero un menu de administración completo, donde el admin tenga un ABM completo de usuarios, y pueda ver el perfil de cada usaurio, historial, ver las cartas que posee, rarezas, la cantidad de monedas, la cantidad de puntos de "desarme", sobres gratis, los decks creados, etc. Y puede editar toda esa información, nombre, contraseña, tipo de perfil usuario/admin, cartas y cantidad, rareza, titulos, medallas, logros, etc. Debe poder banear/desbanear la cuenta, bloquear/desbloquear, eliminar.
+---- El panel de administración, en la lista de usuarios, debe tener un buscador y debe poder filtrar.
+---- Debe tener distintas métricas visualizadas mediante KPIs, por ejemplo, cantidad de partidas en curso de cada tipo, hace click y ve la lista de las mismas y su información.
 
-Crea el plan de implementación para todo esto.
+Crea el plan de implementación para todo esto. Y dime si necesitas que responda algo que no hayas entendido o quede por aclarar.
