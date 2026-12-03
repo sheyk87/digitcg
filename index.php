@@ -20,9 +20,9 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data: https:
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="<?= htmlspecialchars($csrfToken, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
     <title>DigiTCG Online — Simulador Sandbox Autoritativo</title>
-    <link rel="stylesheet" href="assets/css/main.css?v=4.0">
-    <link rel="stylesheet" href="assets/css/rarity.css?v=4.0">
-    <link rel="stylesheet" href="assets/css/board.css?v=4.0">
+    <link rel="stylesheet" href="assets/css/main.css?v=4.1">
+    <link rel="stylesheet" href="assets/css/rarity.css?v=4.1">
+    <link rel="stylesheet" href="assets/css/board.css?v=4.1">
 </head>
 <body class="rarity-enabled anim-enabled">
     <!-- Fondo ambiental Cyber-Grid -->
@@ -99,6 +99,6 @@ header("Content-Security-Policy: default-src 'self'; img-src 'self' data: https:
     <!-- Notificaciones Toast -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <script type="module" src="assets/js/app.js?v=4.0"></script>
+    <script type="module" src="assets/js/app.js?v=4.1"></script>
 </body>
 </html>

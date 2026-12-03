@@ -10,6 +10,15 @@ use RuntimeException;
 
 final class SandboxEngine
 {
+    public const ALLOWED_STACK_BADGES = [
+        'BLOCKER', 'REBOOT', 'BARRIER', 'DECOY', 'ARMOR_PURGE', 'EVADE',
+        'FORTITUDE', 'SCAPEGOAT', 'ICECLAD', 'IMMUNE',
+        'PIERCING', 'JAMMING', 'RAID', 'RUSH', 'BLITZ', 'ALLIANCE',
+        'COLLISION', 'VORTEX', 'OVERCLOCK', 'RETALIATION', 'PROGRESS',
+        'NO_ATTACK', 'NO_BLOCK', 'STUN', 'NO_EVO', 'DP_PROTECT',
+        'ACE', 'DELAY', 'SAVE', 'LINK',
+    ];
+
     public static function cryptoShuffle(array &$items): void
     {
         if (count($items) > 1) {
@@ -91,6 +100,8 @@ final class SandboxEngine
             'phase' => 'setup',
             'combat' => null,
             'result_proposal' => null,
+            'global_effects' => [],
+            'target_ping' => null,
             'next_stack_seq' => 1,
             'next_token_seq' => 1,
             'last_action_highlight' => null,
@@ -996,11 +1007,17 @@ final class SandboxEngine
                 foreach ($p['breeding']['sources'] as $sid) {
                     $collectInst($sid);
                 }
+                foreach (($p['breeding']['links'] ?? []) as $lid) {
+                    $collectInst($lid);
+                }
             }
             foreach ($p['battle'] as $st) {
                 $collectInst($st['top']);
                 foreach ($st['sources'] as $sid) {
                     $collectInst($sid);
+                }
+                foreach (($st['links'] ?? []) as $lid) {
+                    $collectInst($lid);
                 }
             }
         }
@@ -1094,10 +1111,16 @@ final class SandboxEngine
             foreach ($st['sources'] as $sid) {
                 $sources[] = $hydrateVisible($sid);
             }
+            $links = [];
+            foreach (($st['links'] ?? []) as $lid) {
+                $links[] = $hydrateVisible($lid);
+            }
             return [
                 'uid' => $st['uid'],
                 'top' => $hydrateVisible($st['top']),
                 'sources' => $sources,
+                'links' => $links,
+                'badges' => array_values($st['badges'] ?? []),
                 'suspended' => (bool)$st['suspended'],
                 'zone_kind' => $st['zone_kind'] ?? 'digimon',
                 'dp_mod' => (int)($st['dp_mod'] ?? 0),
@@ -1256,6 +1279,13 @@ final class SandboxEngine
                     } elseif (str_contains($msg, 'al Battle Area') || str_contains($msg, 'en su Breeding Area')) {
                         $statsBySlot[$s]['cards_played']++;
                     }
+                } elseif ($et === 'dna_digivolve') {
+                    $statsBySlot[$s]['digivolutions']++;
+                    if (str_contains($msg, 'robó 1 carta')) {
+                        $statsBySlot[$s]['cards_drawn']++;
+                    }
+                } elseif ($et === 'digixros_play') {
+                    $statsBySlot[$s]['cards_played']++;
                 } elseif ($et === 'declare_attack') {
                     $statsBySlot[$s]['attacks']++;
                 } elseif ($et === 'declare_block') {
@@ -1344,6 +1374,8 @@ final class SandboxEngine
             'memory_raw' => $rawMem,
             'combat' => $state['combat'],
             'result_proposal' => $state['result_proposal'],
+            'global_effects' => array_values($state['global_effects'] ?? []),
+            'target_ping' => $state['target_ping'] ?? null,
             'last_action_highlight' => $state['last_action_highlight'] ?? null,
             'connection' => [
                 'rival_disconnected' => ($rivalDiscAt > 0),
@@ -1651,6 +1683,13 @@ final class SandboxEngine
                     return true;
                 }
             }
+            foreach (($playerState['breeding']['links'] ?? []) as $lIdx => $lid) {
+                if ($lid === $instId) {
+                    array_splice($playerState['breeding']['links'], $lIdx, 1);
+                    $fromZoneOut = 'breeding_source';
+                    return true;
+                }
+            }
             if ($playerState['breeding']['top'] === $instId) {
                 if (!empty($playerState['breeding']['sources'])) {
                     $playerState['breeding']['top'] = array_pop($playerState['breeding']['sources']);
@@ -1667,6 +1706,15 @@ final class SandboxEngine
                     array_splice($st['sources'], $sIdx, 1);
                     $fromZoneOut = 'battle_source';
                     return true;
+                }
+            }
+            if (!empty($st['links'])) {
+                foreach ($st['links'] as $lIdx => $lid) {
+                    if ($lid === $instId) {
+                        array_splice($st['links'], $lIdx, 1);
+                        $fromZoneOut = 'battle_source';
+                        return true;
+                    }
                 }
             }
             if ($st['top'] === $instId) {
@@ -1896,6 +1944,29 @@ final class SandboxEngine
                     $highlight['memory_raw'] = $newRaw;
                     break;
 
+                case 'adjust_memory':
+                    $deltaRel = max(-10, min(10, (int)($params['delta'] ?? 0)));
+                    if ($deltaRel === 0) {
+                        throw new RuntimeException('Variación de memoria inválida.');
+                    }
+                    $curRel = ($actorSlot === 1) ? (int)$state['memory'] : -(int)$state['memory'];
+                    $nextRel = max(-10, min(10, $curRel + $deltaRel));
+                    $newRaw = ($actorSlot === 1) ? $nextRel : -$nextRel;
+                    $state['memory'] = $newRaw;
+                    if ($nextRel > 0) {
+                        $desc = "{$nextRel} a favor de {$actorName}";
+                    } elseif ($nextRel < 0) {
+                        $desc = abs($nextRel) . " a favor de {$rivalName}";
+                    } else {
+                        $desc = "0 (Centro)";
+                    }
+                    $reasonTag = Security::cleanString($params['reason'] ?? '', 36);
+                    $rTxt = $reasonTag !== '' ? " ({$reasonTag})" : '';
+                    $signTxt = $deltaRel > 0 ? "+{$deltaRel}" : (string)$deltaRel;
+                    $logMsg = "⚖️ {$actorName} ajustó Memoria {$signTxt}{$rTxt} → {$desc}.";
+                    $highlight['memory_raw'] = $newRaw;
+                    break;
+
                 case 'set_phase':
                     if ($state['phase'] === 'setup') {
                         throw new RuntimeException('Ambos jugadores deben confirmar su mano primero.');
@@ -2059,6 +2130,122 @@ final class SandboxEngine
                     $logMsg = "🔀 {$actorName} barajó su Mazo Principal (" . count($p['deck']) . " cartas).";
                     break;
 
+                case 'peek_egg_deck':
+                    if (empty($p['egg_deck'])) {
+                        throw new RuntimeException('Tu Digi-Egg Deck está vacío.');
+                    }
+                    $cns = [];
+                    foreach ($p['egg_deck'] as $eid) {
+                        $cns[] = $state['cards'][$eid]['card_number'];
+                    }
+                    $cat = CardService::getCardsMap($cns);
+                    $myRarMap = [];
+                    if (!empty($cns)) {
+                        $uCns = array_values(array_unique($cns));
+                        $ph = implode(',', array_fill(0, count($uCns), '?'));
+                        $rStmt = $pdo->prepare("SELECT card_number, unlocked_rarity FROM user_cards WHERE user_id = ? AND card_number IN ($ph)");
+                        $rStmt->execute(array_merge([$userId], $uCns));
+                        foreach ($rStmt->fetchAll(PDO::FETCH_ASSOC) as $rr) {
+                            $myRarMap[$rr['card_number']] = (string)$rr['unlocked_rarity'];
+                        }
+                    }
+                    $items = [];
+                    foreach ($p['egg_deck'] as $idx => $eid) {
+                        $cn = $state['cards'][$eid]['card_number'];
+                        $cardObj = $cat[$cn] ?? ['card_number' => $cn, 'name' => $cn, 'rarity' => 'C'];
+                        $cardObj['catalog_rarity'] = $cardObj['rarity'] ?? 'C';
+                        $cardObj['rarity'] = $myRarMap[$cn] ?? 'C';
+                        $items[] = [
+                            'id' => $eid,
+                            'position' => $idx + 1,
+                            'card' => $cardObj,
+                        ];
+                    }
+                    $privateView = ['zone' => 'egg_deck', 'mode' => 'all', 'cards' => $items];
+                    $logMsg = "🥚🔍 {$actorName} inspeccionó su Digi-Egg Deck (" . count($items) . " cartas).";
+                    break;
+
+                case 'shuffle_egg_deck':
+                    self::cryptoShuffle($p['egg_deck']);
+                    $logMsg = "🔀🥚 {$actorName} barajó su Digi-Egg Deck (" . count($p['egg_deck']) . " cartas).";
+                    break;
+
+                case 'reveal_and_take':
+                    $rawIds = is_array($params['instance_ids'] ?? null) ? $params['instance_ids'] : [];
+                    if (empty($rawIds) && !empty($params['instance_id'])) {
+                        $rawIds = [$params['instance_id']];
+                    }
+                    $pickedNames = [];
+                    foreach (array_slice($rawIds, 0, 5) as $rawId) {
+                        $cid = Security::cleanString((string)$rawId, 24);
+                        $dIdx = array_search($cid, $p['deck'], true);
+                        if ($dIdx === false) {
+                            $dIdx = array_search($cid, $p['revealed'], true);
+                            if ($dIdx !== false) {
+                                array_splice($p['revealed'], $dIdx, 1);
+                            } else {
+                                continue;
+                            }
+                        } else {
+                            array_splice($p['deck'], $dIdx, 1);
+                        }
+                        $p['hand'][] = ['id' => $cid, 'revealed' => true];
+                        $cInfo = $state['cards'][$cid];
+                        $pickedNames[] = "{$cInfo['name']} ({$cInfo['card_number']})";
+                    }
+                    if (empty($pickedNames)) {
+                        throw new RuntimeException('La carta seleccionada ya no se encuentra en el Mazo.');
+                    }
+                    $doShuffle = !isset($params['shuffle_after']) || !empty($params['shuffle_after']);
+                    if ($doShuffle) {
+                        self::cryptoShuffle($p['deck']);
+                    }
+                    $shufTxt = $doShuffle ? ' y barajó su Mazo Principal' : '';
+                    $logMsg = "📢✋ {$actorName} mostró al rival y añadió a su Mano: " . implode(', ', $pickedNames) . "{$shufTxt}.";
+                    break;
+
+                case 'return_ordered':
+                    $rawIds = is_array($params['instance_ids'] ?? null) ? $params['instance_ids'] : [];
+                    $dest = Security::cleanString($params['destination'] ?? 'deck_bottom', 24);
+                    if (!in_array($dest, ['deck_bottom', 'deck_top', 'security_bottom', 'security_top', 'egg_bottom', 'egg_top'], true)) {
+                        throw new RuntimeException('Destino de ordenamiento inválido.');
+                    }
+                    $detached = [];
+                    foreach ($rawIds as $rawId) {
+                        $cid = Security::cleanString((string)$rawId, 24);
+                        $inst = $state['cards'][$cid] ?? null;
+                        if (!$inst || (int)$inst['owner'] !== $actorSlot) {
+                            continue;
+                        }
+                        $fz = '';
+                        if (self::detachOwnedCard($p, $cid, $fz)) {
+                            $detached[] = $cid;
+                        }
+                    }
+                    if (empty($detached)) {
+                        throw new RuntimeException('No hay cartas válidas para ordenar.');
+                    }
+                    if (in_array($dest, ['deck_top', 'security_top', 'egg_top'], true)) {
+                        // Para que el 1.º elegido quede arriba del todo, insertar en orden inverso al tope
+                        foreach (array_reverse($detached) as $cid) {
+                            self::placeCardIntoSimpleZone($state, $actorSlot, $cid, $dest, false);
+                        }
+                    } else {
+                        foreach ($detached as $cid) {
+                            self::placeCardIntoSimpleZone($state, $actorSlot, $cid, $dest, false);
+                        }
+                    }
+                    $dNames = [
+                        'deck_bottom' => 'el fondo de su Mazo',
+                        'deck_top' => 'el tope de su Mazo',
+                        'security_bottom' => 'el fondo de su Seguridad',
+                        'security_top' => 'el tope de su Seguridad',
+                        'egg_bottom' => 'el fondo de su Digi-Egg Deck',
+                        'egg_top' => 'el tope de su Digi-Egg Deck',
+                    ];
+                    $logMsg = "📚 {$actorName} colocó " . count($detached) . " carta(s) en el orden elegido en {$dNames[$dest]}.";
+                    break;
+
                 case 'hatch_egg':
                     if ($p['breeding'] !== null) {
                         throw new RuntimeException('Ya tienes un Digimon en el Breeding Area (Guardería).');
@@ -2072,6 +2259,8 @@ final class SandboxEngine
                         'uid' => $uid,
                         'top' => $eggId,
                         'sources' => [],
+                        'links' => [],
+                        'badges' => [],
                         'suspended' => false,
                         'zone_kind' => 'digimon',
                         'dp_mod' => 0,
@@ -2219,6 +2408,23 @@ final class SandboxEngine
                     $logMsg = "🔀 {$actorName} mezcló el orden de las cartas de su Mano.";
                     break;
 
+                case 'discard_random_hand':
+                    if (empty($p['hand'])) {
+                        throw new RuntimeException('Tu Mano está vacía.');
+                    }
+                    $cnt = max(1, min(5, (int)($params['count'] ?? 1)));
+                    $actual = min($cnt, count($p['hand']));
+                    $discardedNames = [];
+                    for ($i = 0; $i < $actual; $i++) {
+                        $rIdx = Security::randomizer()->getInt(0, count($p['hand']) - 1);
+                        $item = array_splice($p['hand'], $rIdx, 1)[0];
+                        array_unshift($p['trash'], $item['id']);
+                        $cInfo = $state['cards'][$item['id']];
+                        $discardedNames[] = "{$cInfo['name']} ({$cInfo['card_number']})";
+                    }
+                    $logMsg = "🎲🗑️ {$actorName} descartó al azar de su Mano: " . implode(', ', $discardedNames) . ".";
+                    break;
+
                 // =========================================================
                 // 5. MOVIMIENTO UNIVERSAL SANDBOX ENTRE TODAS LAS ZONAS
                 // =========================================================
@@ -2263,6 +2469,8 @@ final class SandboxEngine
                             'uid' => $uid,
                             'top' => $instId,
                             'sources' => [],
+                            'links' => [],
+                            'badges' => [],
                             'suspended' => !empty($params['suspended']),
                             'zone_kind' => $zk,
                             'dp_mod' => 0,
@@ -2281,6 +2489,8 @@ final class SandboxEngine
                             'uid' => $uid,
                             'top' => $instId,
                             'sources' => [],
+                            'links' => [],
+                            'badges' => [],
                             'suspended' => false,
                             'zone_kind' => 'digimon',
                             'dp_mod' => 0,
@@ -2409,6 +2619,7 @@ final class SandboxEngine
 
                 case 'de_digivolve':
                     $uid = Security::cleanString($params['stack_uid'] ?? '', 32);
+                    $steps = max(1, min(4, (int)($params['count'] ?? 1)));
                     $ref = self::findStackRef($p, $uid);
                     if (!$ref) {
                         throw new RuntimeException('Digimon no encontrado.');
@@ -2417,19 +2628,259 @@ final class SandboxEngine
                     if (empty($st['sources'])) {
                         throw new RuntimeException('Este Digimon no tiene fuentes de evolución debajo para hacer <De-Digivolve>.');
                     }
-                    $oldTop = $st['top'];
-                    $newTop = array_pop($st['sources']);
-                    $st['top'] = $newTop;
-                    self::placeCardIntoSimpleZone($state, $actorSlot, $oldTop, 'trash');
+                    $initialTopInfo = $state['cards'][$st['top']] ?? ['name' => 'Digimon', 'card_number' => ''];
+                    $removedCount = 0;
+                    $lvStmt = $pdo->prepare("SELECT level FROM cards WHERE card_number = :cn LIMIT 1");
+
+                    for ($k = 0; $k < $steps; $k++) {
+                        if (empty($st['sources'])) {
+                            break;
+                        }
+                        // Regla oficial Digimon TCG: <De-Digivolve> se detiene si el Digimon ya es Lv.3
+                        $curCn = (string)($state['cards'][$st['top']]['card_number'] ?? '');
+                        if ($removedCount > 0 && $curCn !== '') {
+                            $lvStmt->execute([':cn' => $curCn]);
+                            $curLv = $lvStmt->fetchColumn();
+                            if ($curLv !== false && $curLv !== null && (int)$curLv <= 3) {
+                                break;
+                            }
+                        }
+                        $oldTop = $st['top'];
+                        $newTop = array_pop($st['sources']);
+                        $st['top'] = $newTop;
+                        self::placeCardIntoSimpleZone($state, $actorSlot, $oldTop, 'trash');
+                        $removedCount++;
+                    }
+                    if ($removedCount === 0) {
+                        throw new RuntimeException('No se pudo aplicar <De-Digivolve>.');
+                    }
                     if ($ref['zone'] === 'breeding') {
                         $p['breeding'] = $st;
                     } else {
                         $p['battle'][$ref['index']] = $st;
                     }
-                    $oldInfo = $state['cards'][$oldTop] ?? ['name' => 'Carta', 'card_number' => ''];
-                    $newInfo = $state['cards'][$newTop];
-                    $logMsg = "⬇️ {$actorName} aplicó <De-Digivolve> sobre {$oldInfo['name']}, quedando {$newInfo['name']} ({$newInfo['card_number']}).";
+                    $newInfo = $state['cards'][$st['top']];
+                    $logMsg = "⬇️ {$actorName} aplicó <De-Digivolve {$removedCount}> sobre {$initialTopInfo['name']}, quedando {$newInfo['name']} ({$newInfo['card_number']}).";
                     $highlight['stack_uid'] = $st['uid'];
+                    break;
+
+                case 'strip_sources':
+                    $uid = Security::cleanString($params['stack_uid'] ?? '', 32);
+                    $fromEnd = ($params['from'] ?? 'bottom') === 'top' ? 'top' : 'bottom';
+                    $cnt = max(1, min(10, (int)($params['count'] ?? 1)));
+                    $dest = Security::cleanString($params['to'] ?? 'trash', 24);
+                    if (!in_array($dest, ['trash', 'hand', 'deck_bottom', 'deck_top'], true)) {
+                        $dest = 'trash';
+                    }
+                    $ref = self::findStackRef($p, $uid);
+                    if (!$ref) {
+                        throw new RuntimeException('Pila no encontrada.');
+                    }
+                    $st = ($ref['zone'] === 'breeding') ? $p['breeding'] : $p['battle'][$ref['index']];
+                    if (empty($st['sources'])) {
+                        throw new RuntimeException('Esta unidad no tiene fuentes debajo para quitar.');
+                    }
+                    $actual = min($cnt, count($st['sources']));
+                    $strippedNames = [];
+                    for ($i = 0; $i < $actual; $i++) {
+                        $sid = ($fromEnd === 'top') ? array_pop($st['sources']) : array_shift($st['sources']);
+                        self::placeCardIntoSimpleZone($state, $actorSlot, $sid, $dest, false);
+                        $sInfo = $state['cards'][$sid] ?? ['name' => 'Carta', 'card_number' => ''];
+                        $strippedNames[] = "{$sInfo['name']} ({$sInfo['card_number']})";
+                    }
+                    if ($ref['zone'] === 'breeding') {
+                        $p['breeding'] = $st;
+                    } else {
+                        $p['battle'][$ref['index']] = $st;
+                    }
+                    $topInfo = $state['cards'][$st['top']];
+                    $posLabel = $fromEnd === 'top' ? 'superior(es)' : 'inferior(es)';
+                    $logMsg = "🧬🗑️ {$actorName} quitó {$actual} fuente(s) {$posLabel} de {$topInfo['name']}: " . implode(', ', $strippedNames) . ".";
+                    $highlight['stack_uid'] = $st['uid'];
+                    break;
+
+                case 'dna_digivolve':
+                    $instId = Security::cleanString($params['instance_id'] ?? '', 24);
+                    $firstUid = Security::cleanString($params['first_stack_uid'] ?? '', 32);
+                    $secondUid = Security::cleanString($params['second_stack_uid'] ?? '', 32);
+                    if ($firstUid === '' || $secondUid === '' || $firstUid === $secondUid) {
+                        throw new RuntimeException('Debes seleccionar 2 Digimon distintos en tu Battle Area para DNA Digivolve.');
+                    }
+                    $inst = $state['cards'][$instId] ?? null;
+                    if (!$inst || (int)$inst['owner'] !== $actorSlot || !empty($inst['is_token'])) {
+                        throw new RuntimeException('Carta de DNA Digivolve inválida.');
+                    }
+                    $ref1 = self::findStackRef($p, $firstUid);
+                    $ref2 = self::findStackRef($p, $secondUid);
+                    if (!$ref1 || $ref1['zone'] !== 'battle' || !$ref2 || $ref2['zone'] !== 'battle') {
+                        throw new RuntimeException('Ambos materiales de DNA Digivolve deben estar en tu Battle Area.');
+                    }
+                    $st1 = $p['battle'][$ref1['index']];
+                    $st2 = $p['battle'][$ref2['index']];
+                    if (!empty($state['cards'][$st1['top']]['is_token']) || !empty($state['cards'][$st2['top']]['is_token'])) {
+                        throw new RuntimeException('Los Tokens no pueden usarse para DNA Digivolve.');
+                    }
+                    $fz = '';
+                    if (!self::detachOwnedCard($p, $instId, $fz)) {
+                        throw new RuntimeException('La carta de DNA Digivolve ya no está disponible.');
+                    }
+                    // Recalcular índices tras detachOwnedCard
+                    $ref1 = self::findStackRef($p, $firstUid);
+                    $ref2 = self::findStackRef($p, $secondUid);
+                    if (!$ref1 || !$ref2) {
+                        throw new RuntimeException('Materiales de DNA inválidos.');
+                    }
+                    $st1 = $p['battle'][$ref1['index']];
+                    $st2 = $p['battle'][$ref2['index']];
+
+                    // Enviar posibles Links previos al Trash según reglamento
+                    foreach (array_merge($st1['links'] ?? [], $st2['links'] ?? []) as $lid) {
+                        self::placeCardIntoSimpleZone($state, $actorSlot, $lid, 'trash');
+                    }
+
+                    // Orden oficial Jogress: pila 2 abajo + pila 1 arriba + nuevo Digimon activo y enderezado
+                    $combinedSources = array_merge($st2['sources'], [$st2['top']], $st1['sources'], [$st1['top']]);
+                    $idxs = [$ref1['index'], $ref2['index']];
+                    rsort($idxs);
+                    foreach ($idxs as $remIdx) {
+                        array_splice($p['battle'], $remIdx, 1);
+                    }
+
+                    $newUid = 'st_' . $state['next_stack_seq']++;
+                    $p['battle'][] = [
+                        'uid' => $newUid,
+                        'top' => $instId,
+                        'sources' => $combinedSources,
+                        'links' => [],
+                        'badges' => [],
+                        'suspended' => false,
+                        'zone_kind' => 'digimon',
+                        'dp_mod' => 0,
+                        'sec_mod' => 0,
+                        'note' => '',
+                        'entered_turn' => 0, // En DNA Digivolve entra como nuevo Digimon evolucionado (sin mareo de invocación)
+                    ];
+
+                    $drawBonus = !isset($params['draw_bonus']) || !empty($params['draw_bonus']);
+                    $bonusTxt = '';
+                    if ($drawBonus && !empty($p['deck'])) {
+                        $drawnId = array_shift($p['deck']);
+                        $p['hand'][] = ['id' => $drawnId, 'revealed' => false];
+                        $bonusTxt = ' y robó 1 carta';
+                    }
+                    if (in_array((string)$matchRow['match_type'], ['casual', 'ranked'], true)) {
+                        ProgressionService::recordMissionProgressInTransaction($pdo, $userId, 'digivolutions', 1);
+                    }
+
+                    $n1 = $state['cards'][$st1['top']]['name'] ?? 'Digimon 1';
+                    $n2 = $state['cards'][$st2['top']]['name'] ?? 'Digimon 2';
+                    $logMsg = "🧬✨ ¡{$actorName} realizó DNA DIGIVOLVE uniendo a {$n1} + {$n2} en {$inst['name']} ({$inst['card_number']}){$bonusTxt}!";
+                    $highlight['stack_uid'] = $newUid;
+                    break;
+
+                case 'digixros_play':
+                    if (count($p['battle']) >= 18) {
+                        throw new RuntimeException('Battle Area lleno.');
+                    }
+                    $instId = Security::cleanString($params['instance_id'] ?? '', 24);
+                    $inst = $state['cards'][$instId] ?? null;
+                    if (!$inst || (int)$inst['owner'] !== $actorSlot || !empty($inst['is_token'])) {
+                        throw new RuntimeException('Carta principal inválida para DigiXros / Assembly.');
+                    }
+                    $rawMats = is_array($params['material_ids'] ?? null) ? $params['material_ids'] : [];
+                    $fz = '';
+                    if (!self::detachOwnedCard($p, $instId, $fz)) {
+                        throw new RuntimeException('La carta principal ya no está disponible.');
+                    }
+                    $sources = [];
+                    $matNames = [];
+                    foreach (array_slice($rawMats, 0, 10) as $rm) {
+                        $mid = Security::cleanString((string)$rm, 24);
+                        if ($mid === '' || $mid === $instId) continue;
+                        $mInst = $state['cards'][$mid] ?? null;
+                        if (!$mInst || (int)$mInst['owner'] !== $actorSlot || !empty($mInst['is_token']) || !empty($mInst['is_egg'])) {
+                            continue;
+                        }
+                        // Si el material era el tope de una pila en campo con fuentes, sus fuentes previas van al Trash
+                        foreach ($p['battle'] as $bIdx => $bSt) {
+                            if ($bSt['top'] === $mid) {
+                                foreach ($bSt['sources'] as $oldSid) {
+                                    self::placeCardIntoSimpleZone($state, $actorSlot, $oldSid, 'trash');
+                                }
+                                foreach (($bSt['links'] ?? []) as $oldLid) {
+                                    self::placeCardIntoSimpleZone($state, $actorSlot, $oldLid, 'trash');
+                                }
+                                $p['battle'][$bIdx]['sources'] = [];
+                                $p['battle'][$bIdx]['links'] = [];
+                                break;
+                            }
+                        }
+                        $mfz = '';
+                        if (self::detachOwnedCard($p, $mid, $mfz)) {
+                            $sources[] = $mid;
+                            $matNames[] = $mInst['name'];
+                        }
+                    }
+                    $newUid = 'st_' . $state['next_stack_seq']++;
+                    $zk = self::detectZoneKind($pdo, $inst);
+                    $p['battle'][] = [
+                        'uid' => $newUid,
+                        'top' => $instId,
+                        'sources' => $sources,
+                        'links' => [],
+                        'badges' => [],
+                        'suspended' => !empty($params['suspended']),
+                        'zone_kind' => $zk,
+                        'dp_mod' => 0,
+                        'sec_mod' => 0,
+                        'note' => '',
+                        'entered_turn' => (int)$state['turn_number'],
+                    ];
+                    $mTxt = !empty($matNames) ? (' colocando debajo: ' . implode(', ', $matNames)) : '';
+                    $logMsg = "⚡ {$actorName} desplegó a {$inst['name']} ({$inst['card_number']}) con DigiXros/Assembly{$mTxt}.";
+                    $highlight['stack_uid'] = $newUid;
+                    break;
+
+                case 'attach_link':
+                    $instId = Security::cleanString($params['instance_id'] ?? '', 24);
+                    $targetUid = Security::cleanString($params['target_uid'] ?? '', 32);
+                    $inst = $state['cards'][$instId] ?? null;
+                    if (!$inst || (int)$inst['owner'] !== $actorSlot || !empty($inst['is_token'])) {
+                        throw new RuntimeException('Carta inválida para enlazar (<Link>).');
+                    }
+                    $ref = self::findStackRef($p, $targetUid);
+                    if (!$ref || $ref['zone'] !== 'battle') {
+                        throw new RuntimeException('Selecciona un Digimon en tu Battle Area para aplicar <Link>.');
+                    }
+                    if (!empty($state['cards'][$p['battle'][$ref['index']]['top']]['is_token'])) {
+                        throw new RuntimeException('Las cartas Token no pueden recibir <Link>.');
+                    }
+                    $fz = '';
+                    if (!self::detachOwnedCard($p, $instId, $fz)) {
+                        throw new RuntimeException('La carta de Link ya no está disponible.');
+                    }
+                    $ref = self::findStackRef($p, $targetUid);
+                    if (!$ref) {
+                        throw new RuntimeException('Digimon objetivo ya no se encuentra en el campo.');
+                    }
+                    $st = &$p['battle'][$ref['index']];
+                    if (!isset($st['links'])) {
+                        $st['links'] = [];
+                    }
+                    if (isset($params['replace_index']) && $params['replace_index'] !== '' && isset($st['links'][(int)$params['replace_index']])) {
+                        $rIdx = (int)$params['replace_index'];
+                        $oldLink = $st['links'][$rIdx];
+                        array_splice($st['links'], $rIdx, 1);
+                        self::placeCardIntoSimpleZone($state, $actorSlot, $oldLink, 'trash');
+                    }
+                    $st['links'][] = $instId;
+                    if (!in_array('LINK', $st['badges'] ?? [], true)) {
+                        $st['badges'][] = 'LINK';
+                    }
+                    $tInfo = $state['cards'][$st['top']];
+                    unset($st);
+                    $logMsg = "🔗 {$actorName} conectó (<Link>) {$inst['name']} ({$inst['card_number']}) a {$tInfo['name']}.";
+                    $highlight['stack_uid'] = $targetUid;
                     break;
 
                 case 'trash_stack':
@@ -2446,9 +2897,12 @@ final class SandboxEngine
                         array_splice($p['battle'], $ref['index'], 1);
                     }
                     $topInfo = $state['cards'][$st['top']] ?? ['name' => 'Digimon', 'card_number' => ''];
-                    // Enviar fuentes y tope al Trash (o eliminar si es token)
+                    // Enviar fuentes, links y tope al Trash (o eliminar si es token)
                     foreach ($st['sources'] as $sid) {
                         self::placeCardIntoSimpleZone($state, $actorSlot, $sid, 'trash');
+                    }
+                    foreach (($st['links'] ?? []) as $lid) {
+                        self::placeCardIntoSimpleZone($state, $actorSlot, $lid, 'trash');
                     }
                     self::placeCardIntoSimpleZone($state, $actorSlot, $st['top'], 'trash');
                     if ($state['combat'] && ($state['combat']['attacker_uid'] === $uid || $state['combat']['target_uid'] === $uid || $state['combat']['blocker_uid'] === $uid)) {
@@ -2475,11 +2929,15 @@ final class SandboxEngine
                         array_splice($p['battle'], $ref['index'], 1);
                     }
                     $topInfo = $state['cards'][$st['top']] ?? ['name' => 'Digimon', 'card_number' => ''];
-                    // Regla oficial Digimon TCG: las fuentes debajo van al Trash cuando el Digimon vuelve a Mano/Mazo/Seguridad
+                    // Regla oficial Digimon TCG: las fuentes y links debajo van al Trash cuando el Digimon vuelve a Mano/Mazo/Seguridad
                     foreach ($st['sources'] as $sid) {
                         self::placeCardIntoSimpleZone($state, $actorSlot, $sid, 'trash');
                     }
-                    self::placeCardIntoSimpleZone($state, $actorSlot, $st['top'], $dest, false);
+                    foreach (($st['links'] ?? []) as $lid) {
+                        self::placeCardIntoSimpleZone($state, $actorSlot, $lid, 'trash');
+                    }
+                    $faceUpSec = !empty($params['face_up']) && str_starts_with($dest, 'security_');
+                    self::placeCardIntoSimpleZone($state, $actorSlot, $st['top'], $dest, $faceUpSec);
                     $destLabels = [
                         'hand' => 'su Mano',
                         'deck_top' => 'el tope de su Mazo',
@@ -2497,6 +2955,9 @@ final class SandboxEngine
                         throw new RuntimeException('Carta no encontrada en campo.');
                     }
                     $st = ($ref['zone'] === 'breeding') ? $p['breeding'] : $p['battle'][$ref['index']];
+                    if (!isset($st['badges']) || !is_array($st['badges'])) {
+                        $st['badges'] = [];
+                    }
                     if (isset($params['dp_mod'])) {
                         $st['dp_mod'] = max(-99000, min(99000, (int)$params['dp_mod']));
                     }
@@ -2506,16 +2967,111 @@ final class SandboxEngine
                     if (isset($params['note'])) {
                         $st['note'] = Security::cleanString($params['note'], 50);
                     }
+                    if (isset($params['badges']) && is_array($params['badges'])) {
+                        $cleanBadges = [];
+                        foreach ($params['badges'] as $rawB) {
+                            $bCode = strtoupper(trim((string)$rawB));
+                            if (in_array($bCode, self::ALLOWED_STACK_BADGES, true) && !in_array($bCode, $cleanBadges, true)) {
+                                $cleanBadges[] = $bCode;
+                            }
+                            if (count($cleanBadges) >= 12) {
+                                break;
+                            }
+                        }
+                        $st['badges'] = $cleanBadges;
+                    }
+                    if (!empty($params['toggle_badge'])) {
+                        $tb = strtoupper(trim((string)$params['toggle_badge']));
+                        if (in_array($tb, self::ALLOWED_STACK_BADGES, true)) {
+                            $bIdx = array_search($tb, $st['badges'], true);
+                            if ($bIdx !== false) {
+                                array_splice($st['badges'], $bIdx, 1);
+                            } elseif (count($st['badges']) < 12) {
+                                $st['badges'][] = $tb;
+                            }
+                        }
+                    }
                     if ($ref['zone'] === 'breeding') {
                         $p['breeding'] = $st;
                     } else {
                         $p['battle'][$ref['index']] = $st;
                     }
                     $cInfo = $state['cards'][$st['top']];
-                    $dpStr = ($st['dp_mod'] >= 0 ? '+' : '') . $st['dp_mod'] . ' DP';
-                    $secStr = ($st['sec_mod'] >= 0 ? '+' : '') . $st['sec_mod'] . ' Sec.A';
-                    $noteStr = $st['note'] !== '' ? " [{$st['note']}]" : '';
-                    $logMsg = "{$actorName} actualizó contadores de {$cInfo['name']}: {$dpStr}, {$secStr}{$noteStr}.";
+                    $parts = [];
+                    if ($st['dp_mod'] !== 0) {
+                        $parts[] = ($st['dp_mod'] > 0 ? '+' : '') . $st['dp_mod'] . ' DP';
+                    }
+                    if ($st['sec_mod'] !== 0) {
+                        $parts[] = 'Sec ' . ($st['sec_mod'] > 0 ? '+' : '') . $st['sec_mod'];
+                    }
+                    if (!empty($st['badges'])) {
+                        $parts[] = '[' . implode(', ', $st['badges']) . ']';
+                    }
+                    if ($st['note'] !== '') {
+                        $parts[] = "Nota: {$st['note']}";
+                    }
+                    $summaryMods = !empty($parts) ? implode(' · ', $parts) : 'sin modificadores activos';
+                    $logMsg = "🏷️ {$actorName} actualizó estados de {$cInfo['name']}: {$summaryMods}.";
+                    $highlight['stack_uid'] = $st['uid'];
+                    break;
+
+                case 'ping_target':
+                    $tSlot = (int)($params['target_slot'] ?? $rivalSlot);
+                    if (!in_array($tSlot, [1, 2], true)) {
+                        $tSlot = $rivalSlot;
+                    }
+                    $sUid = Security::cleanString($params['stack_uid'] ?? '', 32);
+                    $tLabel = Security::cleanString($params['target_label'] ?? 'Objetivo', 90) ?: 'Objetivo';
+                    $reason = Security::cleanString($params['reason'] ?? 'Efecto', 60) ?: 'Efecto';
+                    $state['target_ping'] = [
+                        'by_slot' => $actorSlot,
+                        'target_slot' => $tSlot,
+                        'stack_uid' => $sUid,
+                        'label' => $tLabel,
+                        'reason' => $reason,
+                        'ts' => time(),
+                    ];
+                    $ownerTxt = ($tSlot === $actorSlot) ? 'propio' : "de {$rivalName}";
+                    $logMsg = "🎯 {$actorName} señala objetivo ({$reason}) sobre {$tLabel} {$ownerTxt}.";
+                    if ($sUid !== '') {
+                        $highlight['stack_uid'] = $sUid;
+                    }
+                    break;
+
+                case 'add_global_effect':
+                    $txt = Security::cleanString($params['text'] ?? '', 100);
+                    if ($txt === '') {
+                        throw new RuntimeException('Escribe el recordatorio del efecto global.');
+                    }
+                    if (!isset($state['global_effects']) || !is_array($state['global_effects'])) {
+                        $state['global_effects'] = [];
+                    }
+                    if (count($state['global_effects']) >= 8) {
+                        array_shift($state['global_effects']);
+                    }
+                    $geId = 'ge_' . time() . '_' . Security::randomizer()->getInt(10, 99);
+                    $state['global_effects'][] = [
+                        'id' => $geId,
+                        'owner_slot' => $actorSlot,
+                        'owner_name' => $actorName,
+                        'text' => $txt,
+                    ];
+                    $logMsg = "🌐 {$actorName} activó recordatorio de efecto en mesa: «{$txt}».";
+                    break;
+
+                case 'remove_global_effect':
+                    $geId = Security::cleanString($params['effect_id'] ?? '', 32);
+                    $removedTxt = '';
+                    foreach (($state['global_effects'] ?? []) as $gIdx => $ge) {
+                        if (($ge['id'] ?? '') === $geId) {
+                            $removedTxt = (string)($ge['text'] ?? '');
+                            array_splice($state['global_effects'], $gIdx, 1);
+                            break;
+                        }
+                    }
+                    $logMsg = $removedTxt !== ''
+                        ? "🌐 {$actorName} retiró el efecto global «{$removedTxt}»."
+                        : "🌐 {$actorName} limpió un efecto global.";
                     break;
 
                 case 'create_token':
