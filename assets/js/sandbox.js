@@ -24,6 +24,8 @@ import { openRulesPdfModal } from './rules.js';
 
 let syncInterval = null;
 let clockInterval = null;
+let heartbeatWorker = null;
+let visibilityWakeHandler = null;
 let activeMatchId = null;
 let currentSnapshotRef = null;
 let pageHideHandler = null;
@@ -104,6 +106,18 @@ export function destroySandboxSession() {
         window.removeEventListener('pagehide', pageHideHandler);
         pageHideHandler = null;
     }
+    if (visibilityWakeHandler) {
+        document.removeEventListener('visibilitychange', visibilityWakeHandler);
+        window.removeEventListener('focus', visibilityWakeHandler);
+        visibilityWakeHandler = null;
+    }
+    if (heartbeatWorker) {
+        try {
+            heartbeatWorker.postMessage('stop');
+            heartbeatWorker.terminate();
+        } catch (_) {}
+        heartbeatWorker = null;
+    }
     activeMatchId = null;
     currentSnapshotRef = null;
     if (syncInterval) {
@@ -174,7 +188,7 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                 <!-- Franja Dinámica de Preparación / Revelaciones / Combate / Propuestas -->
                 <div id="shared-banner" class="shared-event-banner hidden"></div>
 
-                <!-- Control Central: Memory Gauge + Fases + Contador Regresivo de 02:00 -->
+                <!-- Control Central: Memory Gauge + Fases + Contador Regresivo de Turno -->
                 <div class="center-control-strip">
                     <div id="memory-gauge" class="memory-gauge-row" title="Haz clic en cualquier casilla para fijar la Memoria"></div>
                     <div class="phase-and-timer-row">
@@ -186,9 +200,9 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                             <button type="button" id="btn-open-rules-match" class="btn btn-sm" title="Consultar PDFs de Reglas Oficiales">📜 Reglas</button>
                             <button type="button" id="btn-roll-die" class="btn btn-sm" title="Lanzar dado 1d6">🎲</button>
                             <button type="button" id="btn-flip-coin" class="btn btn-sm" title="Lanzar moneda">🪙</button>
-                            <div id="turn-timer-box" class="turn-timer-box" title="Tiempo restante del turno actual (máx. 02:00)">
+                            <div id="turn-timer-box" class="turn-timer-box" title="Tiempo restante del turno actual (máx. 05:00 · al agotar pasa turno)">
                                 <span>⏱️</span>
-                                <span id="turn-timer-text">02:00</span>
+                                <span id="turn-timer-text">05:00</span>
                             </div>
                         </div>
                     </div>
@@ -1944,10 +1958,12 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                 return `${rivalUsername} se desconectó y no volvió antes del límite de 02:00 minutos.`;
             case 'double_disconnect':
                 return 'Ambos jugadores perdieron conexión con la sala durante más de 2 minutos.';
-            case 'timeout_turn':
+            case 'timeout_turn': {
+                const maxFmt = formatDuration(snapshot?.timer?.max_seconds || 300);
                 return res.outcome === 'win'
-                    ? `${rivalUsername} agotó el tiempo máximo de su turno (02:00).`
-                    : 'Se agotó el tiempo máximo de tu turno (02:00).';
+                    ? `${rivalUsername} agotó el tiempo máximo de su turno (${maxFmt}).`
+                    : `Se agotó el tiempo máximo de tu turno (${maxFmt}).`;
+            }
             case 'timeout_setup':
                 return 'Se agotó el tiempo límite en la fase de preparación inicial.';
             case 'mutual_agreement':
@@ -2545,6 +2561,11 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
             warnedTenSec = false;
             if (snapshot.is_my_turn) playCue('turn');
         }
+        if (Array.isArray(events) && events.some((ev) => ev.event_type === 'timeout_pass_turn')) {
+            warnedTenSec = false;
+            playCue('warn');
+            showToast('⏱️ Se agotó el tiempo del turno: se pasó el turno automáticamente.', 'info', 4500);
+        }
 
         const nowRivalDisc = Boolean(snapshot?.status === 'active' && snapshot?.connection?.rival_disconnected);
         if (!prevRivalDisc && nowRivalDisc) {
@@ -2641,37 +2662,9 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
         return;
     }
 
-    // Reloj Regresivo Exacto en Pantalla (Máximo 02:00 minutos sincronizado con servidor + Reloj Reconexión Rival)
-    clockInterval = setInterval(() => {
-        if (!snapshot || snapshot.status !== 'active') {
-            timerText.textContent = '00:00';
-            timerBox.classList.remove('warn', 'critical');
-            return;
-        }
-        const approxServerSec = Math.floor((Date.now() + serverOffsetMs) / 1000);
+    let lastZeroSyncMs = 0;
 
-        if (snapshot.connection?.rival_disconnected) {
-            const recRem = Math.max(0, Math.min(120, (snapshot.connection.rival_reconnect_deadline || 0) - approxServerSec));
-            const recClockEl = root.querySelector('#rival-reconnect-clock');
-            if (recClockEl) recClockEl.textContent = formatDuration(recRem);
-            timerText.textContent = formatDuration(snapshot.timer.remaining_seconds || 120);
-            timerBox.classList.remove('warn', 'critical');
-            return;
-        }
-
-        const rem = Math.max(0, Math.min(120, snapshot.timer.deadline - approxServerSec));
-        timerText.textContent = formatDuration(rem);
-        timerBox.classList.toggle('warn', rem <= 30 && rem > 10);
-        timerBox.classList.toggle('critical', rem <= 10);
-
-        if (rem === 10 && !warnedTenSec && snapshot.is_my_turn) {
-            warnedTenSec = true;
-            playCue('warn');
-        }
-    }, 250);
-
-    // Sincronización Delta continua cada 450 ms para ver al instante todo movimiento del rival
-    syncInterval = setInterval(async () => {
+    async function runDeltaSync() {
         if (!activeMatchId || syncInFlight || !snapshot) return;
         syncInFlight = true;
         try {
@@ -2692,5 +2685,65 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
         } finally {
             syncInFlight = false;
         }
-    }, 450);
+    }
+
+    // Reloj Regresivo Exacto en Pantalla sincronizado con servidor (dinámico según modo + Reloj Reconexión Rival)
+    clockInterval = setInterval(() => {
+        if (!snapshot || snapshot.status !== 'active') {
+            timerText.textContent = '00:00';
+            timerBox.classList.remove('warn', 'critical');
+            return;
+        }
+        const approxServerSec = Math.floor((Date.now() + serverOffsetMs) / 1000);
+        const maxTurnSec = Number(snapshot.timer?.max_seconds || 300);
+        const actNote = snapshot.timer?.timeout_action === 'concede'
+            ? 'al agotar: concede victoria al rival'
+            : 'al agotar: pasa el turno automáticamente';
+        timerBox.title = `Tiempo restante del turno (máx. ${formatDuration(maxTurnSec)} · ${actNote})`;
+
+        if (snapshot.connection?.rival_disconnected) {
+            const maxRec = Number(snapshot.connection?.max_reconnect_seconds || 120);
+            const recRem = Math.max(0, Math.min(maxRec, (snapshot.connection.rival_reconnect_deadline || 0) - approxServerSec));
+            const recClockEl = root.querySelector('#rival-reconnect-clock');
+            if (recClockEl) recClockEl.textContent = formatDuration(recRem);
+            timerText.textContent = formatDuration(snapshot.timer.remaining_seconds || maxTurnSec);
+            timerBox.classList.remove('warn', 'critical');
+            return;
+        }
+
+        const rem = Math.max(0, Math.min(maxTurnSec, snapshot.timer.deadline - approxServerSec));
+        timerText.textContent = formatDuration(rem);
+        timerBox.classList.toggle('warn', rem <= 30 && rem > 10);
+        timerBox.classList.toggle('critical', rem <= 10);
+
+        if (rem === 10 && !warnedTenSec && snapshot.is_my_turn) {
+            warnedTenSec = true;
+            playCue('warn');
+        }
+        if (rem === 0 && Date.now() - lastZeroSyncMs > 1200) {
+            lastZeroSyncMs = Date.now();
+            runDeltaSync();
+        }
+    }, 250);
+
+    // Sincronización Delta rápida (450 ms con foco) + Web Worker inmune a throttling cuando la ventana no tiene foco
+    syncInterval = setInterval(runDeltaSync, 450);
+
+    try {
+        heartbeatWorker = new Worker('assets/js/heartbeat-worker.js?v=4.2');
+        heartbeatWorker.addEventListener('message', () => {
+            runDeltaSync();
+        });
+        heartbeatWorker.postMessage('start');
+    } catch (_) {
+        heartbeatWorker = null;
+    }
+
+    visibilityWakeHandler = () => {
+        if (!document.hidden) {
+            runDeltaSync();
+        }
+    };
+    document.addEventListener('visibilitychange', visibilityWakeHandler);
+    window.addEventListener('focus', visibilityWakeHandler);
 }

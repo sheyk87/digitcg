@@ -331,7 +331,23 @@ CREATE TABLE IF NOT EXISTS `shop_transactions` (
     CONSTRAINT `fk_st_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 16. Parámetros globales dinámicos del servidor (configurables desde el Panel Admin)
+CREATE TABLE IF NOT EXISTS `system_settings` (
+    `setting_key` VARCHAR(64) NOT NULL PRIMARY KEY,
+    `setting_value` VARCHAR(255) NOT NULL,
+    `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
+
+-- Configuración por defecto de Tiempo de Turno (300s = 5 min) y Acción al Agotar Tiempo ('pass_turn') por Modo
+INSERT IGNORE INTO `system_settings` (`setting_key`, `setting_value`) VALUES
+('turn_seconds_private', '300'),
+('turn_action_private', 'pass_turn'),
+('turn_seconds_casual', '300'),
+('turn_action_casual', 'pass_turn'),
+('turn_seconds_ranked', '300'),
+('turn_action_ranked', 'pass_turn');
 
 -- Semilla de Títulos desbloqueables progresivamente por victorias y divisiones (UTF-8 puro)
 INSERT INTO `titles` (`id`, `code`, `name`, `description`, `badge_color`, `is_default`, `min_elo`, `min_wins`) VALUES

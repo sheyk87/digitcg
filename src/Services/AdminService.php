@@ -1181,4 +1181,77 @@ final class AdminService
         }
         return ['ok' => true];
     }
+
+    public static function getGameSettings(): array
+    {
+        $pdo = Database::getConnection();
+        $rules = SandboxEngine::getAllTurnRules($pdo);
+        return [
+            'ok' => true,
+            'modes' => $rules,
+        ];
+    }
+
+    public static function updateGameSettings(int $adminId, array $payload): array
+    {
+        $pdo = Database::getConnection();
+        $modesInput = is_array($payload['modes'] ?? null) ? $payload['modes'] : [];
+
+        $allowedModes = ['private', 'casual', 'ranked'];
+        $toSave = [];
+
+        foreach ($allowedModes as $m) {
+            $cfg = is_array($modesInput[$m] ?? null) ? $modesInput[$m] : [];
+            $sec = isset($cfg['turn_seconds']) ? (int)$cfg['turn_seconds'] : 300;
+            if ($sec < 30 || $sec > 3600) {
+                return [
+                    'ok' => false,
+                    'error' => "El tiempo límite de turno para '{$m}' debe estar entre 30 y 3600 segundos (30s a 60 min).",
+                ];
+            }
+            $act = (string)($cfg['timeout_action'] ?? 'pass_turn');
+            if (!in_array($act, ['pass_turn', 'concede'], true)) {
+                return [
+                    'ok' => false,
+                    'error' => "Acción de fin de tiempo inválida para '{$m}'.",
+                ];
+            }
+            $toSave["turn_seconds_{$m}"] = (string)$sec;
+            $toSave["turn_action_{$m}"] = $act;
+        }
+
+        $pdo->exec("
+            CREATE TABLE IF NOT EXISTS `system_settings` (
+                `setting_key` VARCHAR(64) NOT NULL PRIMARY KEY,
+                `setting_value` VARCHAR(255) NOT NULL,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        ");
+
+        $pdo->beginTransaction();
+        try {
+            $up = $pdo->prepare("
+                INSERT INTO system_settings (setting_key, setting_value)
+                VALUES (:k, :v)
+                ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)
+            ");
+            foreach ($toSave as $k => $v) {
+                $up->execute([':k' => $k, ':v' => $v]);
+            }
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[Admin SaveGameSettings] ' . $e->getMessage());
+            return ['ok' => false, 'error' => 'Error al guardar la configuración de partidas.'];
+        }
+
+        SandboxEngine::invalidateRulesCache();
+
+        return [
+            'ok' => true,
+            'modes' => SandboxEngine::getAllTurnRules($pdo),
+        ];
+    }
 }

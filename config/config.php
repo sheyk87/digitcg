@@ -18,10 +18,11 @@ return [
         'chat_min_interval_ms' => 600,
     ],
     'game' => [
-        'turn_timeout_seconds' => 120, // Estricto: máximo 2 minutos por turno
-        'setup_timeout_seconds' => 120,
+        'turn_timeout_seconds' => 300, // Por defecto: 5 minutos (300s) por turno (configurable por modo en Admin)
+        'setup_timeout_seconds' => 300,
+        'turn_timeout_action' => 'pass_turn', // 'pass_turn' | 'concede' (configurable por modo en Admin)
         'reconnect_timeout_seconds' => 120, // Límite estricto de 2 minutos para reconectar si cierra pestaña/navegador
-        'ping_stale_seconds' => 10, // Sin pulso durante 10s se marca desconexión en curso
+        'ping_stale_seconds' => 35, // Margen seguro contra throttling de pestañas sin foco / microcortes
         'inactivity_disconnect_seconds' => 120,
         'base_elo' => 1000,
         'elo_k_factor' => 32,

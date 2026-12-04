@@ -42,6 +42,52 @@ export async function renderAdminView(root, currentAdmin, callbacks = {}) {
             <div id="adm-drilldown-box" class="panel hidden" style="margin-top:14px;background:var(--bg-panel-alt);"></div>
         </div>
 
+        <div class="panel" style="margin-bottom:16px;">
+            <form id="adm-game-settings-form">
+                <div class="section-header" style="margin-bottom:10px;">
+                    <div>
+                        <h2 class="section-title" style="font-size:18px;">⏱️ Configuración de Tiempo de Turno y Vencimiento por Modo</h2>
+                        <div style="font-size:12.5px;color:var(--text-muted);margin-top:2px;">
+                            Define de forma independiente para <strong>Sala Privada</strong>, <strong>Casual</strong> y <strong>Ranked</strong> el límite de tiempo por turno y qué ocurre si se agota el reloj.
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary btn-sm">💾 Guardar Configuración de Turnos</button>
+                </div>
+
+                <div class="stats-cards-row" id="adm-turn-modes-grid">
+                    ${[
+                        { key: 'private', icon: '🔑', title: 'Sala Privada', color: 'var(--accent-purple)' },
+                        { key: 'casual',  icon: '⚔️', title: 'Partida Casual', color: 'var(--accent-cyan)' },
+                        { key: 'ranked',  icon: '🏆', title: 'Partida Ranked', color: 'var(--accent-gold)' },
+                    ].map((m) => `
+                        <div class="stat-card" style="display:flex;flex-direction:column;gap:10px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong style="font-size:14px;color:${m.color};">${m.icon} ${m.title}</strong>
+                                <span class="mode-badge" id="adm-fmt-${m.key}">05:00</span>
+                            </div>
+                            <div>
+                                <label class="field-label">Tiempo límite de turno (segundos · 30 a 3600)</label>
+                                <input type="number" id="adm-sec-${m.key}" min="30" max="3600" step="10" value="300" required>
+                                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:6px;">
+                                    <button type="button" class="btn btn-sm" data-preset-mode="${m.key}" data-preset-sec="120" style="padding:2px 7px;font-size:11px;">2 min</button>
+                                    <button type="button" class="btn btn-sm" data-preset-mode="${m.key}" data-preset-sec="180" style="padding:2px 7px;font-size:11px;">3 min</button>
+                                    <button type="button" class="btn btn-sm" data-preset-mode="${m.key}" data-preset-sec="300" style="padding:2px 7px;font-size:11px;">5 min</button>
+                                    <button type="button" class="btn btn-sm" data-preset-mode="${m.key}" data-preset-sec="600" style="padding:2px 7px;font-size:11px;">10 min</button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="field-label">Al agotarse el tiempo de turno</label>
+                                <select id="adm-act-${m.key}">
+                                    <option value="pass_turn">⏭️ Pasar el turno automáticamente</option>
+                                    <option value="concede">🏳️ Conceder la victoria al rival</option>
+                                </select>
+                            </div>
+                        </div>
+                    `).join('')}
+                </div>
+            </form>
+        </div>
+
         <div class="panel">
             <div class="section-header" style="margin-bottom:12px;">
                 <h2 class="section-title" style="font-size:18px;">👥 Gestión y ABM Completo de Usuarios</h2>
@@ -967,8 +1013,65 @@ export async function renderAdminView(root, currentAdmin, callbacks = {}) {
         }, '1020px');
     }
 
+    async function loadGameSettings() {
+        try {
+            const res = await apiGet('api/admin.php', { action: 'game_settings' });
+            const modes = res.modes || {};
+            ['private', 'casual', 'ranked'].forEach((m) => {
+                const cfg = modes[m] || { turn_seconds: 300, timeout_action: 'pass_turn' };
+                const secInput = root.querySelector(`#adm-sec-${m}`);
+                const actSelect = root.querySelector(`#adm-act-${m}`);
+                const fmtBadge = root.querySelector(`#adm-fmt-${m}`);
+                if (secInput) secInput.value = Number(cfg.turn_seconds || 300);
+                if (actSelect) actSelect.value = cfg.timeout_action === 'concede' ? 'concede' : 'pass_turn';
+                if (fmtBadge) fmtBadge.textContent = formatDuration(Number(cfg.turn_seconds || 300));
+            });
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    }
+
+    ['private', 'casual', 'ranked'].forEach((m) => {
+        const secInput = root.querySelector(`#adm-sec-${m}`);
+        const fmtBadge = root.querySelector(`#adm-fmt-${m}`);
+        secInput?.addEventListener('input', () => {
+            const v = Math.max(0, Number(secInput.value || 0));
+            if (fmtBadge) fmtBadge.textContent = formatDuration(v);
+        });
+    });
+
+    root.querySelectorAll('[data-preset-mode]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const m = btn.dataset.presetMode;
+            const s = Number(btn.dataset.presetSec || 300);
+            const secInput = root.querySelector(`#adm-sec-${m}`);
+            const fmtBadge = root.querySelector(`#adm-fmt-${m}`);
+            if (secInput) secInput.value = s;
+            if (fmtBadge) fmtBadge.textContent = formatDuration(s);
+        });
+    });
+
+    root.querySelector('#adm-game-settings-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const payload = { modes: {} };
+        ['private', 'casual', 'ranked'].forEach((m) => {
+            payload.modes[m] = {
+                turn_seconds: Number(root.querySelector(`#adm-sec-${m}`)?.value || 300),
+                timeout_action: root.querySelector(`#adm-act-${m}`)?.value || 'pass_turn',
+            };
+        });
+        try {
+            await apiPost('api/admin.php', 'save_game_settings', payload);
+            showToast('✅ Configuración de tiempo y reglas de turno guardada correctamente.', 'success');
+            await loadGameSettings();
+        } catch (err) {
+            showToast(err.message, 'error');
+        }
+    });
+
     root.querySelector('#adm-refresh-all-btn')?.addEventListener('click', () => {
         loadKpis();
+        loadGameSettings();
         if (activeKpiKey) loadKpiDrilldown(activeKpiKey);
         loadUsersTable(usersPage);
     });
@@ -982,5 +1085,5 @@ export async function renderAdminView(root, currentAdmin, callbacks = {}) {
         loadUsersTable(1);
     });
 
-    await Promise.all([loadKpis(), loadUsersTable(1)]);
+    await Promise.all([loadKpis(), loadGameSettings(), loadUsersTable(1)]);
 }

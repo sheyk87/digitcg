@@ -44,6 +44,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
             }
             Response::json(AdminService::searchUserCards($uid, $_GET));
 
+        case 'game_settings':
+            Response::json(AdminService::getGameSettings());
+
         default:
             Response::error('Acción administrativa GET desconocida.', 400);
     }
@@ -140,6 +143,13 @@ switch ($action) {
     case 'force_close_match':
         $matchId = isset($body['match_id']) ? (int)$body['match_id'] : 0;
         $res = AdminService::forceCloseMatch($adminId, $matchId);
+        if (!$res['ok']) {
+            Response::error($res['error'], 400);
+        }
+        Response::json($res);
+
+    case 'save_game_settings':
+        $res = AdminService::updateGameSettings($adminId, $body);
         if (!$res['ok']) {
             Response::error($res['error'], 400);
         }

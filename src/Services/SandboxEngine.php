@@ -19,6 +19,68 @@ final class SandboxEngine
         'ACE', 'DELAY', 'SAVE', 'LINK',
     ];
 
+    private static ?array $turnRulesCache = null;
+
+    public static function invalidateRulesCache(): void
+    {
+        self::$turnRulesCache = null;
+    }
+
+    private static function formatMmSs(int $sec): string
+    {
+        $s = max(0, $sec);
+        return sprintf('%02d:%02d', intdiv($s, 60), $s % 60);
+    }
+
+    public static function getAllTurnRules(PDO $pdo): array
+    {
+        if (self::$turnRulesCache !== null) {
+            return self::$turnRulesCache;
+        }
+        $defSec = max(30, min(3600, (int)($GLOBALS['DIGITCG_CONFIG']['game']['turn_timeout_seconds'] ?? 300)));
+        $defAct = (($GLOBALS['DIGITCG_CONFIG']['game']['turn_timeout_action'] ?? 'pass_turn') === 'concede') ? 'concede' : 'pass_turn';
+
+        $rules = [
+            'private' => ['turn_seconds' => $defSec, 'timeout_action' => $defAct],
+            'casual'  => ['turn_seconds' => $defSec, 'timeout_action' => $defAct],
+            'ranked'  => ['turn_seconds' => $defSec, 'timeout_action' => $defAct],
+        ];
+
+        try {
+            $stmt = $pdo->query("
+                SELECT setting_key, setting_value
+                FROM system_settings
+                WHERE setting_key IN (
+                    'turn_seconds_private', 'turn_action_private',
+                    'turn_seconds_casual', 'turn_action_casual',
+                    'turn_seconds_ranked', 'turn_action_ranked'
+                )
+            ");
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
+                $k = (string)$r['setting_key'];
+                $v = (string)$r['setting_value'];
+                foreach (['private', 'casual', 'ranked'] as $m) {
+                    if ($k === "turn_seconds_{$m}") {
+                        $rules[$m]['turn_seconds'] = max(30, min(3600, (int)$v));
+                    } elseif ($k === "turn_action_{$m}") {
+                        $rules[$m]['timeout_action'] = ($v === 'concede') ? 'concede' : 'pass_turn';
+                    }
+                }
+            }
+        } catch (\Throwable $_) {
+            // Fallback seguro si system_settings aún no se migró
+        }
+
+        self::$turnRulesCache = $rules;
+        return $rules;
+    }
+
+    public static function getTurnRulesForMode(PDO $pdo, string $matchType): array
+    {
+        $all = self::getAllTurnRules($pdo);
+        return $all[$matchType] ?? $all['casual'];
+    }
+
     public static function cryptoShuffle(array &$items): void
     {
         if (count($items) > 1) {
@@ -147,7 +209,7 @@ final class SandboxEngine
     ): int {
         $state = self::buildInitialState($pdo, $p1Id, $deck1Id, $p2Id, $deck2Id);
         $now = time();
-        $timeout = min(120, (int)($GLOBALS['DIGITCG_CONFIG']['game']['turn_timeout_seconds'] ?? 120));
+        $timeout = self::getTurnRulesForMode($pdo, $matchType)['turn_seconds'];
         $deadline = $now + $timeout;
 
         $eloStmt = $pdo->prepare("SELECT id, username, elo_rating FROM users WHERE id IN (:u1, :u2)");
@@ -203,7 +265,7 @@ final class SandboxEngine
     ): void {
         $state = self::buildInitialState($pdo, $p1Id, $deck1Id, $p2Id, $deck2Id);
         $now = time();
-        $timeout = min(120, (int)($GLOBALS['DIGITCG_CONFIG']['game']['turn_timeout_seconds'] ?? 120));
+        $timeout = self::getTurnRulesForMode($pdo, 'private')['turn_seconds'];
         $deadline = $now + $timeout;
 
         $eloStmt = $pdo->prepare("SELECT id, username, elo_rating FROM users WHERE id IN (:u1, :u2)");
@@ -273,15 +335,16 @@ final class SandboxEngine
 
     private static function getStalePingSeconds(): int
     {
-        return max(6, (int)($GLOBALS['DIGITCG_CONFIG']['game']['ping_stale_seconds'] ?? 10));
+        return max(12, (int)($GLOBALS['DIGITCG_CONFIG']['game']['ping_stale_seconds'] ?? 35));
     }
 
-    private static function resetTurnTimer(array &$matchRow): void
+    private static function resetTurnTimer(PDO $pdo, array &$matchRow): int
     {
         $now = time();
-        $timeout = min(120, (int)($GLOBALS['DIGITCG_CONFIG']['game']['turn_timeout_seconds'] ?? 120));
+        $timeout = self::getTurnRulesForMode($pdo, (string)($matchRow['match_type'] ?? 'casual'))['turn_seconds'];
         $matchRow['turn_started_at'] = $now;
         $matchRow['turn_deadline_at'] = $now + $timeout;
+        return $timeout;
     }
 
     private static function markPlayerDisconnectedInTransaction(
@@ -305,8 +368,9 @@ final class SandboxEngine
         $since = $customSinceTs !== null ? min($now, max(1, $customSinceTs)) : $now;
         $recLimit = self::getReconnectLimitSeconds();
 
+        $maxTurnSec = self::getTurnRulesForMode($pdo, (string)($matchRow['match_type'] ?? 'casual'))['turn_seconds'];
         if (!isset($state['paused_turn_remaining'])) {
-            $remTurn = max(20, min(120, (int)$matchRow['turn_deadline_at'] - $now));
+            $remTurn = max(20, min($maxTurnSec, (int)$matchRow['turn_deadline_at'] - $now));
             $state['paused_turn_remaining'] = $remTurn;
         }
 
@@ -361,9 +425,10 @@ final class SandboxEngine
         $matchRow[$pingCol] = $now;
 
         if ((int)($matchRow[$otherDiscCol] ?? 0) === 0) {
+            $maxTurnSec = self::getTurnRulesForMode($pdo, (string)($matchRow['match_type'] ?? 'casual'))['turn_seconds'];
             $restoredRem = isset($state['paused_turn_remaining'])
-                ? max(20, min(120, (int)$state['paused_turn_remaining']))
-                : 120;
+                ? max(20, min($maxTurnSec, (int)$state['paused_turn_remaining']))
+                : $maxTurnSec;
             unset($state['paused_turn_remaining']);
             $matchRow['turn_deadline_at'] = $now + $restoredRem;
         }
@@ -494,7 +559,7 @@ final class SandboxEngine
             $p2Stale = ($p2Disc === 0 && (int)$r['p2_last_ping'] > 0 && ($now - (int)$r['p2_last_ping']) >= $staleSec);
             $p1Exp = ($p1Disc > 0 && $now > ($p1Disc + $recLimit));
             $p2Exp = ($p2Disc > 0 && $now > ($p2Disc + $recLimit));
-            $turnExp = ((int)$r['turn_deadline_at'] > 0 && $now > (int)$r['turn_deadline_at']);
+            $turnExp = ((int)$r['turn_deadline_at'] > 0 && $now >= (int)$r['turn_deadline_at']);
 
             if (!$p1Stale && !$p2Stale && !$p1Exp && !$p2Exp && !$turnExp) {
                 continue;
@@ -611,28 +676,131 @@ final class SandboxEngine
             return false;
         }
 
-        // 3. Evaluar reloj normal de turno / preparación inicial (02:00)
+        // 3. Evaluar reloj de turno / preparación según la configuración del modo (Privada / Casual / Ranked)
         $deadline = (int)$matchRow['turn_deadline_at'];
-        if ($deadline <= 0 || $now <= $deadline) {
+        if ($deadline <= 0 || $now < $deadline) {
             return false;
         }
 
-        if ($state['phase'] === 'setup') {
-            $r1 = (bool)$state['players'][1]['ready'];
-            $r2 = (bool)$state['players'][2]['ready'];
-            if ($r1 && !$r2) {
-                self::finalizeMatchInTransaction($pdo, $matchRow, $state, 1, false, 'timeout_setup', $playersMeta);
-            } elseif ($r2 && !$r1) {
-                self::finalizeMatchInTransaction($pdo, $matchRow, $state, 2, false, 'timeout_setup', $playersMeta);
-            } else {
-                self::finalizeMatchInTransaction($pdo, $matchRow, $state, null, true, 'timeout_setup', $playersMeta);
+        $modeRules = self::getTurnRulesForMode($pdo, (string)($matchRow['match_type'] ?? 'casual'));
+        $turnLimitSec = $modeRules['turn_seconds'];
+        $timeoutAction = $modeRules['timeout_action'];
+        $fmtLimit = self::formatMmSs($turnLimitSec);
+
+        if ($timeoutAction === 'concede') {
+            if ($state['phase'] === 'setup') {
+                $r1 = (bool)$state['players'][1]['ready'];
+                $r2 = (bool)$state['players'][2]['ready'];
+                if ($r1 && !$r2) {
+                    self::finalizeMatchInTransaction($pdo, $matchRow, $state, 1, false, 'timeout_setup', $playersMeta);
+                } elseif ($r2 && !$r1) {
+                    self::finalizeMatchInTransaction($pdo, $matchRow, $state, 2, false, 'timeout_setup', $playersMeta);
+                } else {
+                    self::finalizeMatchInTransaction($pdo, $matchRow, $state, null, true, 'timeout_setup', $playersMeta);
+                }
+                return true;
             }
+
+            $activeSlot = (int)$state['turn_player'];
+            $winnerSlot = ($activeSlot === 1) ? 2 : 1;
+            self::finalizeMatchInTransaction($pdo, $matchRow, $state, $winnerSlot, false, 'timeout_turn', $playersMeta);
+            return true;
+        }
+
+        // Acción 'pass_turn': si se acaba el tiempo, NO concede la victoria; avanza preparación o pasa el turno al rival
+        if ($state['phase'] === 'setup') {
+            foreach ([1, 2] as $s) {
+                if (empty($state['players'][$s]['ready'])) {
+                    foreach (array_splice($state['players'][$s]['deck'], 0, 5) as $sid) {
+                        $state['players'][$s]['security'][] = ['id' => $sid, 'face_up' => false];
+                    }
+                    $state['players'][$s]['ready'] = true;
+                }
+            }
+            $state['phase'] = 'breeding';
+            $matchRow['phase'] = 'breeding';
+            self::resetTurnTimer($pdo, $matchRow);
+            $matchRow['state_version'] = (int)$matchRow['state_version'] + 1;
+
+            $upd = $pdo->prepare("
+                UPDATE matches
+                SET phase = :ph,
+                    turn_started_at = :ts,
+                    turn_deadline_at = :td,
+                    state_version = :sv,
+                    state_json = :sjson
+                WHERE id = :id
+            ");
+            $upd->execute([
+                ':ph' => $matchRow['phase'],
+                ':ts' => (int)$matchRow['turn_started_at'],
+                ':td' => (int)$matchRow['turn_deadline_at'],
+                ':sv' => (int)$matchRow['state_version'],
+                ':sjson' => json_encode($state, JSON_UNESCAPED_UNICODE),
+                ':id' => (int)$matchRow['id'],
+            ]);
+
+            $tpName = $playersMeta[(int)$state['turn_player']]['username'] ?? ('Jugador ' . $state['turn_player']);
+            self::insertEvent(
+                $pdo,
+                (int)$matchRow['id'],
+                0,
+                'timeout_pass_turn',
+                "⏱️ Tiempo de preparación agotado ({$fmtLimit}): se conservó la mano inicial automáticamente. ¡Inicia el Turno 1 de {$tpName}!"
+            );
             return true;
         }
 
         $activeSlot = (int)$state['turn_player'];
-        $winnerSlot = ($activeSlot === 1) ? 2 : 1;
-        self::finalizeMatchInTransaction($pdo, $matchRow, $state, $winnerSlot, false, 'timeout_turn', $playersMeta);
+        $rivalSlot = ($activeSlot === 1) ? 2 : 1;
+        $activeName = $playersMeta[$activeSlot]['username'] ?? ('Jugador ' . $activeSlot);
+        $rivalName = $playersMeta[$rivalSlot]['username'] ?? ('Jugador ' . $rivalSlot);
+
+        $curRelActive = ($activeSlot === 1) ? (int)$state['memory'] : -(int)$state['memory'];
+        if ($curRelActive >= 0) {
+            $state['memory'] = ($activeSlot === 1) ? -3 : 3;
+        }
+
+        $state['turn_player'] = $rivalSlot;
+        $state['turn_number'] = (int)$state['turn_number'] + 1;
+        $state['phase'] = 'unsuspend';
+        $state['combat'] = null;
+
+        $matchRow['turn_player'] = $rivalSlot;
+        $matchRow['turn_number'] = $state['turn_number'];
+        $matchRow['phase'] = 'unsuspend';
+        self::resetTurnTimer($pdo, $matchRow);
+        $matchRow['state_version'] = (int)$matchRow['state_version'] + 1;
+
+        $upd = $pdo->prepare("
+            UPDATE matches
+            SET turn_player = :tp,
+                turn_number = :tn,
+                phase = :ph,
+                turn_started_at = :ts,
+                turn_deadline_at = :td,
+                state_version = :sv,
+                state_json = :sjson
+            WHERE id = :id
+        ");
+        $upd->execute([
+            ':tp' => $rivalSlot,
+            ':tn' => (int)$state['turn_number'],
+            ':ph' => 'unsuspend',
+            ':ts' => (int)$matchRow['turn_started_at'],
+            ':td' => (int)$matchRow['turn_deadline_at'],
+            ':sv' => (int)$matchRow['state_version'],
+            ':sjson' => json_encode($state, JSON_UNESCAPED_UNICODE),
+            ':id' => (int)$matchRow['id'],
+        ]);
+
+        self::insertEvent(
+            $pdo,
+            (int)$matchRow['id'],
+            $activeSlot,
+            'timeout_pass_turn',
+            "⏱️ Se agotó el tiempo de turno ({$fmtLimit}) de {$activeName}. ¡Se pasa el turno automáticamente al Turno {$state['turn_number']} de {$rivalName}!"
+        );
         return true;
     }
 
@@ -913,7 +1081,7 @@ final class SandboxEngine
             'abandon' => 'por abandono de la sala del rival',
             'abandon_disconnect' => 'por no reconectarse en el límite de 02:00 minutos',
             'double_disconnect' => 'por desconexión simultánea de ambos jugadores',
-            'timeout_turn' => 'por agotarse el tiempo límite de turno (02:00)',
+            'timeout_turn' => 'por agotarse el tiempo límite de turno (' . self::formatMmSs(self::getTurnRulesForMode($pdo, $matchType)['turn_seconds']) . ')',
             'timeout_setup' => 'por tiempo agotado en la preparación',
             'mutual_agreement' => 'por confirmación de resultado en mesa',
         ];
@@ -1195,7 +1363,9 @@ final class SandboxEngine
 
         $now = time();
         $deadline = (int)$matchRow['turn_deadline_at'];
-        $remainingSec = ($matchRow['status'] === 'active') ? max(0, min(120, $deadline - $now)) : 0;
+        $turnRules = self::getTurnRulesForMode($pdo, (string)($matchRow['match_type'] ?? 'casual'));
+        $maxTurnSec = $turnRules['turn_seconds'];
+        $remainingSec = ($matchRow['status'] === 'active') ? max(0, min($maxTurnSec, $deadline - $now)) : 0;
 
         $rivalSlot = ($viewerSlot === 1) ? 2 : 1;
         $recLimit = self::getReconnectLimitSeconds();
@@ -1391,7 +1561,8 @@ final class SandboxEngine
                 'remaining_seconds' => ($rivalDiscAt > 0 && isset($state['paused_turn_remaining']))
                     ? (int)$state['paused_turn_remaining']
                     : $remainingSec,
-                'max_seconds' => 120,
+                'max_seconds' => $maxTurnSec,
+                'timeout_action' => $turnRules['timeout_action'],
             ],
             'result' => $resultPayload,
             'me' => $projectedPlayers[$viewerSlot],
@@ -1441,7 +1612,8 @@ final class SandboxEngine
             $matchRow[$pingCol] = $now;
             $pdo->prepare("UPDATE matches SET $pingCol = :now WHERE id = :id")->execute([':now' => $now, ':id' => $matchId]);
 
-            if (!self::checkAndApplyTimeoutInTransaction($pdo, $matchRow, $state, $playersMeta)) {
+            self::checkAndApplyTimeoutInTransaction($pdo, $matchRow, $state, $playersMeta);
+            if ($matchRow['status'] === 'active') {
                 self::clearPlayerDisconnectedInTransaction($pdo, $matchRow, $state, $viewerSlot, $playersMeta);
             }
 
@@ -1519,7 +1691,7 @@ final class SandboxEngine
             ($myDiscAt > 0 && $now > ($myDiscAt + $recLimit)) ||
             ($rivalDiscAt > 0 && $now > ($rivalDiscAt + $recLimit))
         ));
-        $deadlineExpired = ($light['status'] === 'active' && $myDiscAt === 0 && $rivalDiscAt === 0 && (int)$light['turn_deadline_at'] > 0 && $now > (int)$light['turn_deadline_at']);
+        $deadlineExpired = ($light['status'] === 'active' && $myDiscAt === 0 && $rivalDiscAt === 0 && (int)$light['turn_deadline_at'] > 0 && $now >= (int)$light['turn_deadline_at']);
 
         // Verificar si hay nuevos mensajes de chat
         $chStmt = $pdo->prepare("SELECT id, user_id, username, message, created_at FROM match_chat WHERE match_id = :mid AND id > :cid ORDER BY id ASC LIMIT 50");
@@ -1532,13 +1704,13 @@ final class SandboxEngine
                 'ok' => true,
                 'changed' => false,
                 'server_now' => $now,
-                'remaining_seconds' => ($light['status'] === 'active') ? max(0, min(120, (int)$light['turn_deadline_at'] - $now)) : 0,
+                'remaining_seconds' => ($light['status'] === 'active') ? max(0, (int)$light['turn_deadline_at'] - $now) : 0,
                 'rival_reconnect_remaining' => ($light['status'] === 'active' && $rivalDiscAt > 0) ? max(0, ($rivalDiscAt + $recLimit) - $now) : null,
                 'chat' => $newChat,
             ];
         }
 
-        // Hubo cambios, reconexión, caída de rival o venció el reloj de 02:00 -> transacción completa
+        // Hubo cambios, reconexión, caída de rival o venció el reloj de turno -> transacción completa
         $pdo->beginTransaction();
         try {
             $fStmt = $pdo->prepare("SELECT * FROM matches WHERE id = :id LIMIT 1 FOR UPDATE");
@@ -1548,7 +1720,8 @@ final class SandboxEngine
             $state = json_decode((string)$matchRow['state_json'], true) ?: [];
 
             $matchRow[$myPingCol] = $now;
-            if (!self::checkAndApplyTimeoutInTransaction($pdo, $matchRow, $state, $playersMeta)) {
+            self::checkAndApplyTimeoutInTransaction($pdo, $matchRow, $state, $playersMeta);
+            if ($matchRow['status'] === 'active') {
                 self::clearPlayerDisconnectedInTransaction($pdo, $matchRow, $state, $viewerSlot, $playersMeta);
             }
 
@@ -1893,7 +2066,7 @@ final class SandboxEngine
                     if ($state['players'][1]['ready'] && $state['players'][2]['ready']) {
                         $state['phase'] = 'breeding';
                         $matchRow['phase'] = 'breeding';
-                        self::resetTurnTimer($matchRow);
+                        self::resetTurnTimer($pdo, $matchRow);
                         $tpName = $playersMeta[(int)$state['turn_player']]['username'];
                         $logMsg .= " ¡Ambos listos! Inicia el Turno 1 de {$tpName}.";
                     }
@@ -1920,7 +2093,7 @@ final class SandboxEngine
                     if ($state['players'][1]['ready'] && $state['players'][2]['ready']) {
                         $state['phase'] = 'breeding';
                         $matchRow['phase'] = 'breeding';
-                        self::resetTurnTimer($matchRow);
+                        self::resetTurnTimer($pdo, $matchRow);
                         $tpName = $playersMeta[(int)$state['turn_player']]['username'];
                         $logMsg .= " ¡Ambos listos! Inicia el Turno 1 de {$tpName}.";
                     }
@@ -2004,9 +2177,9 @@ final class SandboxEngine
                     $matchRow['turn_player'] = $rivalSlot;
                     $matchRow['turn_number'] = $state['turn_number'];
                     $matchRow['phase'] = 'unsuspend';
-                    self::resetTurnTimer($matchRow);
+                    $newTurnSec = self::resetTurnTimer($pdo, $matchRow);
                     $memNote = $giveThree ? " (dejando a {$rivalName} en 3 de Memoria)" : '';
-                    $logMsg = "{$actorName} pasó el turno{$memNote}. ¡Inicia el Turno {$state['turn_number']} de {$rivalName}! (Reloj reiniciado a 02:00).";
+                    $logMsg = "{$actorName} pasó el turno{$memNote}. ¡Inicia el Turno {$state['turn_number']} de {$rivalName}! (Reloj reiniciado a " . self::formatMmSs($newTurnSec) . ").";
                     break;
 
                 case 'unsuspend_all':
