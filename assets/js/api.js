@@ -7,6 +7,7 @@ export const AppSettings = {
     board_animations: true,
     sound_effects: true,
     auto_scroll_log: true,
+    combat_card_hud: true,
 };
 
 export function setCsrfToken(token) {
@@ -25,6 +26,7 @@ export function applySettingsToDom(settings = {}) {
     Object.assign(AppSettings, settings);
     document.body.classList.toggle('rarity-enabled', !!AppSettings.rarity_effects);
     document.body.classList.toggle('anim-enabled', !!AppSettings.board_animations);
+    document.body.classList.toggle('combat-hud-enabled', AppSettings.combat_card_hud !== false);
 }
 
 export function esc(val) {

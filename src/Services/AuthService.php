@@ -17,6 +17,7 @@ final class AuthService
             'board_animations' => true,
             'sound_effects' => true,
             'auto_scroll_log' => true,
+            'combat_card_hud' => true,
         ];
     }
 

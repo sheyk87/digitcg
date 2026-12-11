@@ -110,6 +110,10 @@
     flex-shrink: 0;
 }
 
+.rival-hand-strip .tcg-card:not(.card-back) {
+    width: 58px;
+}
+
 /* Mitad del Campo (Rival o Propia) — Sin superposición entre zonas laterales */
 .half-mat {
     flex: 1 0 auto;
@@ -717,15 +721,17 @@
 
 .revealed-eye-badge {
     position: absolute;
-    bottom: 4px;
-    left: 4px;
-    background: rgba(245, 158, 11, 0.92);
+    top: 3px;
+    left: 3px;
+    background: rgba(245, 158, 11, 0.94);
     color: #000;
-    font-size: 9px;
+    font-size: 8.5px;
     font-weight: 900;
     padding: 1px 4px;
     border-radius: 3px;
-    z-index: 10;
+    z-index: 26;
+    transform: translateZ(30px);
+    pointer-events: none;
 }
 
 /* Barra Lateral Derecha (Vista Previa Amplia + Historial/Chat/Opciones Compacto) */
@@ -1185,4 +1191,145 @@
     border-color: var(--accent-gold);
     background: rgba(250, 204, 21, 0.1);
     box-shadow: 0 0 14px rgba(250, 204, 21, 0.25);
+}
+
+/* ==========================================================================
+   HUD RÁPIDO DE INFORMACIÓN DE CARTA EN COMBATE (COLOR, NIVEL, P, E, DP y ACE)
+   Respeta el interruptor de Configuración: body.combat-hud-enabled
+   ========================================================================== */
+body:not(.combat-hud-enabled) .combat-card-hud,
+body:not(.combat-hud-enabled) .combat-ace-pill {
+    display: none !important;
+}
+
+/* Cuando el HUD rápido está activo, evita duplicar el chip de DP total debajo de la pila */
+body.combat-hud-enabled .stack-chip.dp-total {
+    display: none;
+}
+
+.combat-ace-pill {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    z-index: 16;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 8px;
+    font-weight: 900;
+    letter-spacing: 0.2px;
+    line-height: 1.2;
+    color: #fff;
+    background: linear-gradient(135deg, #be185d, #e11d48);
+    border: 1px solid #fbcfe8;
+    box-shadow: 0 1px 5px rgba(225, 29, 72, 0.75);
+    pointer-events: none;
+}
+
+/* En cartas de mano/reveladas si tienen etiqueta de rareza arriba a la derecha, bajar levemente el chip ACE */
+.tcg-card:has(.rarity-tag) .combat-ace-pill {
+    top: 19px;
+}
+
+.combat-card-hud {
+    position: absolute;
+    bottom: 2px;
+    left: 2px;
+    right: 2px;
+    z-index: 14;
+    background: rgba(5, 10, 20, 0.93);
+    border: 1px solid rgba(148, 163, 184, 0.36);
+    border-radius: 4px;
+    padding: 1.5px 3.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 8.6px;
+    font-weight: 900;
+    line-height: 1.18;
+    letter-spacing: -0.15px;
+    color: #f8fafc;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.72);
+    pointer-events: none;
+}
+
+/* En Campo y Breeding Area se ubica justo debajo del contenedor giratorio para permanecer horizontal aunque la carta esté suspendida 90° */
+.combat-card-hud.field-mode {
+    position: relative;
+    bottom: auto;
+    left: auto;
+    right: auto;
+    margin-top: 3px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 2px;
+    padding: 2px 4px;
+    z-index: 25;
+}
+
+.combat-hud-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px;
+    width: 100%;
+}
+
+.hud-id-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 2.5px;
+    min-width: 0;
+}
+
+.hud-color-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.5px;
+}
+
+.hud-color-dot {
+    width: 6.5px;
+    height: 6.5px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.78);
+    flex-shrink: 0;
+    box-shadow: 0 0 2px rgba(0, 0, 0, 0.85);
+}
+
+.hud-color-dot.light-dot {
+    border-color: rgba(15, 23, 42, 0.95);
+    box-shadow: 0 0 0 0.7px rgba(255, 255, 255, 0.75);
+}
+
+.hud-lv-txt {
+    color: #f8fafc;
+    white-space: nowrap;
+}
+
+.hud-cost-p {
+    color: #7dd3fc;
+    white-space: nowrap;
+}
+
+.hud-cost-e {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.5px;
+    color: #fde047;
+    white-space: nowrap;
+}
+
+.hud-dp-txt {
+    color: #e2e8f0;
+    white-space: nowrap;
+}
+
+.hud-dp-txt.buff {
+    color: #4ade80;
+}
+
+.hud-dp-txt.debuff {
+    color: #f87171;
 }

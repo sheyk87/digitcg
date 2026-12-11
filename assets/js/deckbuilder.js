@@ -207,19 +207,16 @@ export async function renderDeckBuilderView(root, callbacks = {}) {
                 cardEl.title = `Faltan copias: incluyes x${item.quantity} pero posees x${Number(item.owned_qty ?? 0)}`;
             }
 
-            if (currentDeck.cover_card === item.card_number) {
+            const isCover = currentDeck.cover_card === item.card_number;
+            if (isCover) {
                 cardEl.style.outline = '2px solid var(--accent-gold)';
             }
 
             const coverBtn = document.createElement('button');
             coverBtn.type = 'button';
-            coverBtn.className = 'qty-mini-btn';
-            coverBtn.style.position = 'absolute';
-            coverBtn.style.top = '4px';
-            coverBtn.style.left = '4px';
-            coverBtn.style.zIndex = '8';
-            coverBtn.title = 'Usar como carta de portada';
-            coverBtn.textContent = '👑';
+            coverBtn.className = `qty-mini-btn deck-cover-btn${isCover ? ' is-cover' : ''}`;
+            coverBtn.title = isCover ? 'Carta de portada actual del mazo' : 'Usar como carta de portada';
+            coverBtn.innerHTML = '<span style="display:block;line-height:1;transform:translateY(-0.5px);">👑</span>';
             coverBtn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 currentDeck.cover_card = item.card_number;

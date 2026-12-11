@@ -81,6 +81,130 @@ const CARD_COLOR_HEX = {
     White: '#f8fafc',
 };
 
+function formatShortDp(dpVal) {
+    const n = Number(dpVal);
+    if (!Number.isFinite(n)) return '';
+    if (n === 0) return '0';
+    if (Math.abs(n) >= 1000) {
+        const k = n / 1000;
+        return `${Number.isInteger(k) ? k : k.toFixed(1).replace(/\.0$/, '')}k`;
+    }
+    return String(n);
+}
+
+function isAceOrBlastCard(card) {
+    if (!card) return false;
+    if (/\bACE\b/.test(card.name || '')) return true;
+    const combined = `${card.main_effect || ''} ${card.alt_effect || ''}`;
+    return /blast\s+digivolve|overflow\s*[＜<]/i.test(combined);
+}
+
+function buildColorDotsHtml(card) {
+    const colors = [];
+    if (card?.color) colors.push(card.color);
+    if (card?.color2 && card.color2 !== card.color) colors.push(card.color2);
+    if (!colors.length) colors.push('White');
+
+    return `<span class="hud-color-dots">${colors.map((cName) => {
+        const hex = CARD_COLOR_HEX[cName] || '#cbd5e1';
+        const isLight = cName === 'White' || cName === 'Yellow';
+        return `<span class="hud-color-dot${isLight ? ' light-dot' : ''}" style="background:${hex};"></span>`;
+    }).join('')}</span>`;
+}
+
+function resolveHudTypeOrLevel(card, stack = null) {
+    if (!card) return 'DIG';
+    if (card.level != null && Number(card.level) > 0) {
+        return `Lv.${Number(card.level)}`;
+    }
+    if (stack?.zone_kind === 'delay') return 'DLY';
+    if (card.type === 'Digi-Egg') return 'Lv.2';
+    if (card.type === 'Tamer') return 'TAM';
+    if (card.type === 'Option') return 'OPT';
+    if (card.type === 'Token' || stack?.top?.is_token) return 'TOK';
+    return 'DIG';
+}
+
+function attachCombatCardHud(targetEl, card, mode = 'hand', stack = null, aceContainerEl = null) {
+    if (!targetEl || !card) return;
+
+    if (isAceOrBlastCard(card)) {
+        const aceHost = aceContainerEl || targetEl;
+        const acePill = document.createElement('span');
+        acePill.className = 'combat-ace-pill';
+        acePill.textContent = '⚡ACE';
+        aceHost.appendChild(acePill);
+    }
+
+    const hud = document.createElement('div');
+    hud.className = `combat-card-hud${mode === 'field' ? ' field-mode' : ''}`;
+
+    const dotsHtml = buildColorDotsHtml(card);
+    const lvOrType = resolveHudTypeOrLevel(card, stack);
+    const hasPlayCost = card.play_cost != null && card.play_cost !== '';
+    const hasEvoCost = card.evolution_cost != null && card.evolution_cost !== '';
+    const hasAltEvo = Boolean(card.alt_effect && /digivolve/i.test(card.alt_effect));
+
+    if (mode === 'field') {
+        const baseDp = card.dp;
+        const linkDpSum = (stack?.links || []).reduce((acc, lk) => acc + (Number(lk.card?.link_dp) || 0), 0);
+        const dpMod = Number(stack?.dp_mod || 0);
+        const netDelta = dpMod + linkDpSum;
+        const showDp = baseDp != null || dpMod !== 0 || linkDpSum !== 0;
+        const totalDp = showDp ? Math.max(0, (Number(baseDp) || 0) + netDelta) : null;
+        const dpCls = netDelta > 0 ? 'buff' : (netDelta < 0 ? 'debuff' : '');
+
+        hud.innerHTML = `
+            <span class="hud-id-group">${dotsHtml}<span class="hud-lv-txt">${esc(lvOrType)}</span></span>
+            ${hasPlayCost ? `<span class="hud-cost-p">P:${Number(card.play_cost)}</span>` : ''}
+            ${showDp ? `<span class="hud-dp-txt ${dpCls}">${esc(formatShortDp(totalDp))}</span>` : ''}
+        `;
+        targetEl.appendChild(hud);
+        return;
+    }
+
+    // Modo 'hand' (Mano, Reveladas, Búsquedas de Mazo/Seguridad, Trash y Fuentes)
+    const hasBaseDp = card.dp != null && card.dp !== '';
+    let evoLabel = '';
+    if (hasEvoCost) {
+        evoLabel = `E:${Number(card.evolution_cost)}${hasAltEvo ? '*' : ''}`;
+    } else if (hasAltEvo) {
+        evoLabel = 'E:*';
+    }
+
+    let evoDotHtml = '';
+    if (evoLabel && card.evolution_color && card.evolution_color !== card.color) {
+        const eHex = CARD_COLOR_HEX[card.evolution_color] || '#cbd5e1';
+        const eLight = card.evolution_color === 'White' || card.evolution_color === 'Yellow';
+        evoDotHtml = `<span class="hud-color-dot${eLight ? ' light-dot' : ''}" style="background:${eHex};width:5px;height:5px;"></span>`;
+    }
+
+    if (hasBaseDp) {
+        const row2Html = (hasPlayCost || evoLabel)
+            ? `<div class="combat-hud-row">
+                <span>${hasPlayCost ? `<span class="hud-cost-p">P:${Number(card.play_cost)}</span>` : ''}</span>
+                <span>${evoLabel ? `<span class="hud-cost-e">${evoDotHtml}${esc(evoLabel)}</span>` : ''}</span>
+               </div>`
+            : '';
+        hud.innerHTML = `
+            <div class="combat-hud-row">
+                <span class="hud-id-group">${dotsHtml}<span class="hud-lv-txt">${esc(lvOrType)}</span></span>
+                <span class="hud-dp-txt">${esc(formatShortDp(card.dp))}</span>
+            </div>
+            ${row2Html}
+        `;
+    } else {
+        hud.innerHTML = `
+            <div class="combat-hud-row">
+                <span class="hud-id-group">${dotsHtml}<span class="hud-lv-txt">${esc(lvOrType)}</span></span>
+                ${hasPlayCost ? `<span class="hud-cost-p">P:${Number(card.play_cost)}</span>` : ''}
+            </div>
+        `;
+    }
+
+    targetEl.appendChild(hud);
+}
+
 export function hasActiveOngoingMatch() {
     return Boolean(activeMatchId && currentSnapshotRef && currentSnapshotRef.status === 'active');
 }
@@ -919,6 +1043,7 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                             },
                             onContextMenu: () => openCardInspector(entry.card),
                         });
+                        attachCombatCardHud(cEl, entry.card, 'hand');
                         const lbl = document.createElement('div');
                         lbl.style.fontSize = '11px';
                         lbl.style.textAlign = 'center';
@@ -981,6 +1106,7 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                     },
                     onContextMenu: () => openCardInspector(item.card),
                 });
+                attachCombatCardHud(el, item.card, 'hand');
                 grid.appendChild(el);
             });
             body.appendChild(grid);
@@ -1095,6 +1221,7 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                         },
                         onContextMenu: () => openCardInspector(layer.item.card),
                     });
+                    attachCombatCardHud(el, layer.item.card, 'hand');
                     const cap = document.createElement('div');
                     cap.style.fontSize = '11px';
                     cap.style.fontWeight = '700';
@@ -1658,6 +1785,9 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
         topWrap.appendChild(cardNode);
         el.appendChild(topWrap);
 
+        // Franja fija horizontal de Info Rápida en Campo y Breeding (Color, Nivel/Tipo, Play Cost, DP efectivo y chip ACE)
+        attachCombatCardHud(el, stack.top.card, 'field', stack, topWrap);
+
         // Chips de DP Total + Badge numérico firmado (+3000 DP / -2000 DP) + Sec.A + Fuentes + Badges por color
         const badges = document.createElement('div');
         badges.className = 'stack-badges';
@@ -1730,11 +1860,18 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
         secSlot.innerHTML = `
             <div class="zone-label">🛡️ Seg. (${sideData.security_count})</div>
             <div class="security-stack-fan">
-                ${sideData.security.slice(0, 6).map((s, idx) => `
-                    <div class="sec-bar-card ${s.face_up ? 'face-up' : ''}" title="${s.face_up && s.card ? esc(s.card.name) : `Seguridad #${idx + 1}`}">
-                        ${s.face_up && s.card ? esc(s.card.name) : `#${idx + 1}`}
-                    </div>
-                `).join('')}
+                ${sideData.security.slice(0, 6).map((s, idx) => {
+                    if (s.face_up && s.card) {
+                        const sLv = resolveHudTypeOrLevel(s.card);
+                        const sDp = s.card.dp != null ? ` · ${formatShortDp(s.card.dp)}` : (s.card.play_cost != null ? ` · P:${s.card.play_cost}` : '');
+                        return `
+                            <div class="sec-bar-card face-up" title="${esc(s.card.name)} (${esc(sLv)}${esc(sDp)})">
+                                ${buildColorDotsHtml(s.card)} <span>${esc(sLv)} ${esc(s.card.name)}${esc(sDp)}</span>
+                            </div>
+                        `;
+                    }
+                    return `<div class="sec-bar-card" title="Seguridad #${idx + 1}">#${idx + 1}</div>`;
+                }).join('')}
                 ${sideData.security_count > 6 ? `<div style="font-size:9.5px;color:var(--accent-cyan);font-weight:800;">+${sideData.security_count - 6} más</div>` : ''}
             </div>
         `;
@@ -2245,6 +2382,8 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                     showRarityTag: false,
                     onClick: () => openCardInspector(h.card),
                 });
+                c.addEventListener('pointerenter', () => setPreviewCard(h.card));
+                attachCombatCardHud(c, h.card, 'hand');
                 rHand.appendChild(c);
             } else {
                 rHand.appendChild(createCardBackElement(false, 'TCG'));
@@ -2445,6 +2584,8 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                     },
                     onContextMenu: () => openCardInspector(item.card),
                 });
+                c.addEventListener('pointerenter', () => setPreviewCard(item.card));
+                attachCombatCardHud(c, item.card, 'hand');
                 listEl.appendChild(c);
             });
 
@@ -2453,7 +2594,9 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                     showRarityTag: false,
                     onClick: () => openCardInspector(item.card),
                 });
+                c.addEventListener('pointerenter', () => setPreviewCard(item.card));
                 c.style.outline = '2px solid var(--accent-red)';
+                attachCombatCardHud(c, item.card, 'hand');
                 listEl.appendChild(c);
             });
 
@@ -2535,6 +2678,7 @@ export async function renderSandboxMatchView(root, matchId, callbacks) {
                 onContextMenu: () => openCardInspector(h.card),
             });
             cEl.addEventListener('pointerenter', () => setPreviewCard(h.card));
+            attachCombatCardHud(cEl, h.card, 'hand');
             w.appendChild(cEl);
             if (h.revealed) {
                 const badge = document.createElement('span');

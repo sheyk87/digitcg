@@ -194,6 +194,17 @@ export function openSettingsModal() {
                 </label>
             </div>
 
+            <div class="setting-row">
+                <div>
+                    <strong>📊 Info Rápida en Cartas durante Combate (Nivel / Costos / DP)</strong>
+                    <div style="font-size:12px;color:var(--text-muted);">Muestra en la base de cada carta visible (mano, campo y rival) su Color, Nivel, Play Cost, Evo Cost, DP y etiqueta ACE.</div>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="opt-combat-hud" ${AppSettings.combat_card_hud !== false ? 'checked' : ''}>
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+
             <div class="setting-row" style="border-bottom:none;">
                 <div>
                     <strong>🔊 Alertas Sonoras de Combate y Turno</strong>
@@ -258,6 +269,7 @@ export function openSettingsModal() {
 
         const rarityChk = body.querySelector('#opt-rarity');
         const animChk = body.querySelector('#opt-anim');
+        const combatHudChk = body.querySelector('#opt-combat-hud');
         const soundChk = body.querySelector('#opt-sound');
 
         rarityChk.addEventListener('change', () => {
@@ -265,12 +277,14 @@ export function openSettingsModal() {
             offNote.classList.toggle('hidden', rarityChk.checked);
         });
         animChk.addEventListener('change', () => applySettingsToDom({ board_animations: animChk.checked }));
+        combatHudChk.addEventListener('change', () => applySettingsToDom({ combat_card_hud: combatHudChk.checked }));
         soundChk.addEventListener('change', () => applySettingsToDom({ sound_effects: soundChk.checked }));
 
         body.querySelector('#opt-save-btn').addEventListener('click', async () => {
             const nextSettings = {
                 rarity_effects: rarityChk.checked,
                 board_animations: animChk.checked,
+                combat_card_hud: combatHudChk.checked,
                 sound_effects: soundChk.checked,
             };
             applySettingsToDom(nextSettings);
